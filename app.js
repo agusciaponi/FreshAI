@@ -1,0 +1,1034 @@
+const DEMO_USER = {
+  name: "Alex",
+  email: "alex@freash.ai",
+  password: "FreshAi2026!",
+  preferences: {
+    diet: ["vegetarian", "quick"],
+    cuisine: ["mediterranean", "asian"],
+    restriction: []
+  }
+};
+
+const USER_KEY = "freash-ai-users";
+const SESSION_KEY = "freash-ai-current-user";
+const THEMEALDB_BASE = "https://www.themealdb.com/api/json/v1/1";
+const DEFAULT_PREFERENCES = {
+  diet: [],
+  cuisine: [],
+  restriction: []
+};
+
+const defaultItems = [
+  { id: crypto.randomUUID(), name: "Spinach", place: "Fridge", quantity: "1 bag", days: 1, color: "#1f8a5b" },
+  { id: crypto.randomUUID(), name: "Bread", place: "Counter", quantity: "1 loaf", days: 1, color: "#c88d35" },
+  { id: crypto.randomUUID(), name: "Greek yogurt", place: "Fridge", quantity: "2 cups", days: 2, color: "#4776a7" },
+  { id: crypto.randomUUID(), name: "Cooked rice", place: "Fridge", quantity: "1 box", days: 2, color: "#f6b34b" },
+  { id: crypto.randomUUID(), name: "Mushrooms", place: "Fridge", quantity: "250 g", days: 3, color: "#765f4b" },
+  { id: crypto.randomUUID(), name: "Tomatoes", place: "Counter", quantity: "4 units", days: 4, color: "#ee6d58" },
+  { id: crypto.randomUUID(), name: "Milk", place: "Fridge", quantity: "1 bottle", days: 5, color: "#4776a7" },
+  { id: crypto.randomUUID(), name: "Carrots", place: "Fridge", quantity: "6 units", days: 6, color: "#f28a30" },
+  { id: crypto.randomUUID(), name: "Eggs", place: "Fridge", quantity: "8 units", days: 9, color: "#7d6b4f" },
+  { id: crypto.randomUUID(), name: "Pasta", place: "Pantry", quantity: "2 packs", days: 22, color: "#14324a" }
+];
+
+const recipeNlgSeedCatalog = [
+  {
+    title: "Spinach yogurt flatbread",
+    body: "Uses spinach, Greek yogurt, and bread before they expire.",
+    cuisine: "mediterranean",
+    diet: ["vegetarian", "quick", "low-cost"],
+    restrictions: ["nut-free"],
+    ingredients: ["spinach", "greek yogurt", "bread"],
+    tags: ["18 min", "Vegetarian", "Mediterranean"]
+  },
+  {
+    title: "Ginger mushroom rice bowl",
+    body: "Turns cooked rice and mushrooms into a fast Asian-style dinner.",
+    cuisine: "asian",
+    diet: ["vegan", "vegetarian", "quick", "low-cost"],
+    restrictions: ["dairy-free", "nut-free"],
+    ingredients: ["cooked rice", "mushrooms", "carrots"],
+    tags: ["14 min", "Vegan", "Asian"]
+  },
+  {
+    title: "Tomato chickpea stew",
+    body: "A pantry-first meal with enough portions for tomorrow.",
+    cuisine: "mediterranean",
+    diet: ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"],
+    restrictions: ["dairy-free", "nut-free"],
+    ingredients: ["tomatoes", "chickpeas", "carrots"],
+    tags: ["25 min", "Vegan", "High protein"]
+  },
+  {
+    title: "Mediterranean egg skillet",
+    body: "Uses eggs, tomatoes, and pantry pasta sauce for a filling meal.",
+    cuisine: "mediterranean",
+    diet: ["vegetarian", "high-protein", "quick"],
+    restrictions: ["nut-free"],
+    ingredients: ["eggs", "tomatoes"],
+    tags: ["16 min", "Vegetarian", "High protein"]
+  },
+  {
+    title: "Peanut-free basil noodle bowl",
+    body: "A quick Asian-inspired noodle bowl using basil and carrots.",
+    cuisine: "asian",
+    diet: ["vegan", "vegetarian", "quick", "low-cost"],
+    restrictions: ["dairy-free", "nut-free"],
+    ingredients: ["basil", "carrots", "pasta"],
+    tags: ["20 min", "Vegan", "Nut-free"]
+  },
+  {
+    title: "Italian tomato pasta rescue",
+    body: "Uses pasta, tomatoes, and basil for a simple low-waste dinner.",
+    cuisine: "italian",
+    diet: ["vegan", "vegetarian", "low-cost"],
+    restrictions: ["dairy-free", "nut-free"],
+    ingredients: ["pasta", "tomatoes", "basil"],
+    tags: ["22 min", "Vegan", "Italian"]
+  },
+  {
+    title: "Mexican rice and egg bowl",
+    body: "Combines cooked rice, eggs, and vegetables into a high-protein bowl.",
+    cuisine: "mexican",
+    diet: ["vegetarian", "high-protein", "gluten-free", "quick"],
+    restrictions: ["nut-free"],
+    ingredients: ["cooked rice", "eggs", "tomatoes"],
+    tags: ["18 min", "Vegetarian", "Mexican"]
+  },
+  {
+    title: "Indian lentil carrot dal",
+    body: "Uses lentils and carrots in a freezer-friendly vegan dal.",
+    cuisine: "indian",
+    diet: ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"],
+    restrictions: ["dairy-free", "nut-free"],
+    ingredients: ["lentils", "carrots"],
+    tags: ["30 min", "Vegan", "Indian"]
+  },
+  {
+    title: "American freezer breakfast bake",
+    body: "Uses eggs, milk, and bread for a batch breakfast.",
+    cuisine: "american",
+    diet: ["vegetarian", "high-protein"],
+    restrictions: ["nut-free"],
+    ingredients: ["eggs", "milk", "bread"],
+    tags: ["35 min", "Vegetarian", "Batch cook"]
+  },
+  {
+    title: "Gluten-free carrot basil soup",
+    body: "A simple soup for carrots and basil with no dairy or gluten.",
+    cuisine: "mediterranean",
+    diet: ["vegan", "vegetarian", "gluten-free", "low-cost"],
+    restrictions: ["dairy-free", "nut-free"],
+    ingredients: ["carrots", "basil"],
+    tags: ["28 min", "Vegan", "Gluten-free"]
+  }
+];
+
+const defaultShoppingList = [
+  {
+    id: crypto.randomUUID(),
+    item: "Chickpeas",
+    quantity: "2 cans",
+    category: "Pantry",
+    source: "Tomato chickpea stew",
+    status: "need"
+  },
+  {
+    id: crypto.randomUUID(),
+    item: "Ginger",
+    quantity: "1 knob",
+    category: "Produce",
+    source: "Ginger mushroom rice bowl",
+    status: "need"
+  }
+];
+
+const state = {
+  currentUser: null,
+  data: null,
+  activeView: "dashboard",
+  receiptScanCount: 0,
+  search: "",
+  recipeStatus: "RecipeNLG local subset loaded. TheMealDB can be fetched live."
+};
+
+const viewTitles = {
+  dashboard: "Dashboard",
+  inventory: "Inventory",
+  recipes: "Recipes",
+  shoppingList: "Shopping list",
+  impact: "Impact",
+  settings: "Settings",
+  appPreview: "Mobile app preview"
+};
+
+const authScreen = document.querySelector("#authScreen");
+const appShell = document.querySelector("#appShell");
+const authMessage = document.querySelector("#authMessage");
+const loginForm = document.querySelector("#loginForm");
+const signupForm = document.querySelector("#signupForm");
+const settingsForm = document.querySelector("#settingsForm");
+const toast = document.querySelector("#toast");
+
+function loadUsers() {
+  const rawUsers = JSON.parse(localStorage.getItem(USER_KEY) || "[]");
+  const stored = rawUsers.map((user) => {
+    const fallback = user.email === DEMO_USER.email && !user.preferences ? DEMO_USER.preferences : DEFAULT_PREFERENCES;
+    return normalizeUser(user, fallback);
+  });
+  if (!stored.some((user) => user.email === DEMO_USER.email)) {
+    stored.push(normalizeUser(DEMO_USER));
+  } else {
+    const demo = stored.find((user) => user.email === DEMO_USER.email);
+    if (!rawUsers.find((user) => user.email === DEMO_USER.email)?.preferences) {
+      demo.preferences = normalizePreferences(DEMO_USER.preferences);
+    }
+  }
+  localStorage.setItem(USER_KEY, JSON.stringify(stored));
+  return stored;
+}
+
+function saveUsers(users) {
+  localStorage.setItem(USER_KEY, JSON.stringify(users));
+}
+
+function stateKey(email) {
+  return `freash-ai-state-${email}`;
+}
+
+function normalizePreferences(preferences = {}, fallback = DEFAULT_PREFERENCES) {
+  return {
+    diet: Array.isArray(preferences.diet) ? preferences.diet : [...fallback.diet],
+    cuisine: Array.isArray(preferences.cuisine) ? preferences.cuisine : [...fallback.cuisine],
+    restriction: Array.isArray(preferences.restriction) ? preferences.restriction : [...fallback.restriction]
+  };
+}
+
+function normalizeUser(user, fallback = DEFAULT_PREFERENCES) {
+  return {
+    ...user,
+    preferences: normalizePreferences(user.preferences, fallback)
+  };
+}
+
+function getCheckedValues(form, name) {
+  return [...form.querySelectorAll(`input[name="${name}"]:checked`)].map((input) => input.value);
+}
+
+function collectPreferences(form) {
+  return normalizePreferences({
+    diet: getCheckedValues(form, "diet"),
+    cuisine: getCheckedValues(form, "cuisine"),
+    restriction: getCheckedValues(form, "restriction")
+  });
+}
+
+function saveCurrentUserPreferences(preferences) {
+  const users = loadUsers();
+  const user = users.find((entry) => entry.email === state.currentUser.email);
+  if (!user) return;
+  user.preferences = normalizePreferences(preferences);
+  state.currentUser.preferences = user.preferences;
+  saveUsers(users);
+}
+
+function setPreferenceFormValues(form, preferences) {
+  form.querySelectorAll("input[type='checkbox']").forEach((input) => {
+    input.checked = preferences[input.name]?.includes(input.value) || false;
+  });
+}
+
+function preferenceSummary() {
+  const preferences = state.currentUser?.preferences || DEFAULT_PREFERENCES;
+  const parts = [
+    ...preferences.diet.map(formatPreference),
+    ...preferences.cuisine.map(formatPreference),
+    ...preferences.restriction.map(formatPreference)
+  ];
+  return parts.length ? `Matching: ${parts.join(", ")}` : "No preferences selected yet. Showing balanced recommendations.";
+}
+
+function formatPreference(value) {
+  return value
+    .split("-")
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function createDefaultData() {
+  return {
+    items: structuredClone(defaultItems),
+    shoppingList: structuredClone(defaultShoppingList),
+    recipeNlgRecipes: structuredClone(recipeNlgSeedCatalog).map((recipe) => ({ ...recipe, source: "RecipeNLG local" })),
+    mealDbRecipes: [],
+    savedKg: 4.8,
+    rescuedItems: 12,
+    mealPlan: [
+      { day: "Mon", title: "Spinach flatbread", note: "Uses yogurt and bread" },
+      { day: "Tue", title: "Mushroom rice bowl", note: "Uses cooked rice" },
+      { day: "Wed", title: "Tomato chickpea stew", note: "Freezer safe" }
+    ]
+  };
+}
+
+function loadUserData(email) {
+  const stored = localStorage.getItem(stateKey(email));
+  if (stored) return migrateUserData(JSON.parse(stored));
+  const data = createDefaultData();
+  localStorage.setItem(stateKey(email), JSON.stringify(data));
+  return data;
+}
+
+function migrateUserData(data) {
+  const migrated = {
+    ...createDefaultData(),
+    ...data
+  };
+  if (!Array.isArray(migrated.shoppingList)) {
+    migrated.shoppingList = Array.isArray(data.listings)
+      ? data.listings.map((listing) => ({
+          id: listing.id || crypto.randomUUID(),
+          item: listing.item,
+          quantity: "1 item",
+          category: "Other",
+          source: listing.window || "Manual",
+          status: "need"
+        }))
+      : structuredClone(defaultShoppingList);
+  }
+  if (!Array.isArray(migrated.recipeNlgRecipes)) {
+    migrated.recipeNlgRecipes = structuredClone(recipeNlgSeedCatalog).map((recipe) => ({ ...recipe, source: "RecipeNLG local" }));
+  }
+  if (!Array.isArray(migrated.mealDbRecipes)) {
+    migrated.mealDbRecipes = [];
+  }
+  localStorage.setItem(stateKey(state.currentUser?.email || ""), JSON.stringify(migrated));
+  return migrated;
+}
+
+function saveUserData() {
+  if (!state.currentUser || !state.data) return;
+  localStorage.setItem(stateKey(state.currentUser.email), JSON.stringify(state.data));
+}
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add("is-visible");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toast.classList.remove("is-visible"), 2400);
+}
+
+function setAuthMode(mode) {
+  const isLogin = mode === "login";
+  document.querySelector("#showLogin").classList.toggle("is-active", isLogin);
+  document.querySelector("#showSignup").classList.toggle("is-active", !isLogin);
+  document.querySelector("#showLogin").setAttribute("aria-selected", String(isLogin));
+  document.querySelector("#showSignup").setAttribute("aria-selected", String(!isLogin));
+  loginForm.classList.toggle("is-active", isLogin);
+  signupForm.classList.toggle("is-active", !isLogin);
+  authMessage.textContent = "";
+}
+
+function login(user) {
+  state.currentUser = user;
+  state.data = loadUserData(user.email);
+  localStorage.setItem(SESSION_KEY, user.email);
+  authScreen.classList.add("is-hidden");
+  appShell.classList.remove("is-hidden");
+  document.querySelector("#activeUserName").textContent = user.name;
+  renderAll();
+}
+
+function logout() {
+  localStorage.removeItem(SESSION_KEY);
+  state.currentUser = null;
+  state.data = null;
+  appShell.classList.add("is-hidden");
+  authScreen.classList.remove("is-hidden");
+}
+
+function sortedItems() {
+  return [...state.data.items].sort((a, b) => a.days - b.days);
+}
+
+function expiringItems() {
+  return sortedItems().filter((item) => item.days <= 5);
+}
+
+function ecoScore() {
+  const score = 88 - expiringItems().length + Math.round(state.data.savedKg);
+  return Math.max(62, Math.min(98, score));
+}
+
+function itemSubtitle(item) {
+  return `${item.place} item, ${item.quantity}, ${item.days === 0 ? "expires today" : `${item.days} day${item.days === 1 ? "" : "s"} left`}`;
+}
+
+function normalizeText(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function recipeKey(recipe) {
+  return normalizeText(recipe.title);
+}
+
+function dedupeRecipes(recipes) {
+  const byTitle = new Map();
+  recipes.forEach((recipe) => {
+    const key = recipeKey(recipe);
+    if (!key) return;
+    const existing = byTitle.get(key);
+    if (!existing) {
+      byTitle.set(key, recipe);
+      return;
+    }
+    const existingIngredients = new Set(existing.ingredients.map(normalizeText));
+    const overlap = recipe.ingredients.filter((ingredient) => existingIngredients.has(normalizeText(ingredient))).length;
+    if (overlap >= 2) return;
+    byTitle.set(`${key}-${recipe.source || "source"}`, recipe);
+  });
+  return [...byTitle.values()];
+}
+
+function recipePool() {
+  return dedupeRecipes([
+    ...state.data.recipeNlgRecipes,
+    ...state.data.mealDbRecipes
+  ]);
+}
+
+function compatibleRecipes() {
+  const preferences = state.currentUser?.preferences || DEFAULT_PREFERENCES;
+  return recipePool().filter((recipe) => {
+    if (preferences.diet.includes("vegan") && !recipe.diet.includes("vegan")) return false;
+    if (preferences.diet.includes("vegetarian") && !recipe.diet.some((tag) => tag === "vegetarian" || tag === "vegan")) return false;
+    return preferences.restriction.every((restriction) => recipe.restrictions.includes(restriction));
+  });
+}
+
+function recommendedRecipes() {
+  const preferences = state.currentUser?.preferences || DEFAULT_PREFERENCES;
+  const priorityIngredients = sortedItems().slice(0, 6).map((item) => item.name.toLowerCase());
+  const scored = compatibleRecipes().map((recipe) => {
+    const cuisineScore = preferences.cuisine.includes(recipe.cuisine) ? 8 : 0;
+    const dietScore = preferences.diet.reduce((score, tag) => score + (recipe.diet.includes(tag) ? 3 : 0), 0);
+    const ingredientScore = recipe.ingredients.reduce((score, ingredient) => {
+      return score + (priorityIngredients.some((item) => ingredient.includes(item) || item.includes(ingredient)) ? 2 : 0);
+    }, 0);
+    return { recipe, score: cuisineScore + dietScore + ingredientScore };
+  });
+  return scored
+    .sort((a, b) => b.score - a.score || a.recipe.title.localeCompare(b.recipe.title))
+    .map((entry) => entry.recipe);
+}
+
+function renderMetrics() {
+  const score = ecoScore();
+  document.querySelector("#metricTracked").textContent = state.data.items.length;
+  document.querySelector("#metricExpiring").textContent = expiringItems().length;
+  document.querySelector("#metricSaved").textContent = state.data.savedKg.toFixed(1);
+  document.querySelector("#metricScore").textContent = score;
+  document.querySelector("#impactSaved").textContent = state.data.savedKg.toFixed(1);
+  document.querySelector("#impactScore").textContent = score;
+  document.querySelector("#impactRescued").textContent = state.data.rescuedItems;
+  document.querySelector("#savedBar").style.width = `${Math.min(100, state.data.savedKg * 9)}%`;
+  document.querySelector("#scoreBar").style.width = `${score}%`;
+  document.querySelector("#rescuedBar").style.width = `${Math.min(100, state.data.rescuedItems * 5)}%`;
+  document.querySelector("#phoneScore").textContent = score;
+  document.querySelector("#phoneSummary").textContent = `${expiringItems().length} item${expiringItems().length === 1 ? "" : "s"} need attention this week.`;
+}
+
+function renderUseFirst() {
+  const container = document.querySelector("#useFirstList");
+  const rows = sortedItems().slice(0, 6);
+  container.innerHTML = rows.map((item) => `
+    <article class="list-row">
+      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+      <div>
+        <strong>${item.name}</strong>
+        <p>${itemSubtitle(item)}</p>
+      </div>
+      <span class="day-count">${item.days}d</span>
+    </article>
+  `).join("");
+}
+
+function renderAlerts() {
+  const container = document.querySelector("#alertList");
+  const rows = expiringItems().slice(0, 4);
+  container.innerHTML = rows.length ? rows.map((item) => `
+    <article class="alert-row">
+      <span class="alert-badge">${item.days}</span>
+      <div>
+        <strong>${item.name} needs a plan</strong>
+        <p>${item.days <= 1 ? "Use today, freeze, or share it." : "Plan it into a recipe before it is forgotten."}</p>
+      </div>
+    </article>
+  `).join("") : `<p class="empty-state">No urgent expiry alerts.</p>`;
+}
+
+function renderMeals() {
+  document.querySelector("#mealPlanList").innerHTML = state.data.mealPlan.map((meal) => `
+    <article class="meal-row">
+      <span>${meal.day}</span>
+      <strong>${meal.title}</strong>
+      <p>${meal.note}</p>
+    </article>
+  `).join("");
+}
+
+function renderInventory() {
+  const search = state.search.trim().toLowerCase();
+  const rows = sortedItems().filter((item) => item.name.toLowerCase().includes(search));
+  document.querySelector("#inventoryRows").innerHTML = rows.map((item) => `
+    <tr>
+      <td>
+        <span class="food-name">
+          <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+          ${item.name}
+        </span>
+      </td>
+      <td>${item.place}</td>
+      <td>${item.quantity}</td>
+      <td>${item.days === 0 ? "Today" : `${item.days} day${item.days === 1 ? "" : "s"}`}</td>
+      <td>
+        <span class="row-actions">
+          <button type="button" data-action="use" data-id="${item.id}">Mark used</button>
+          <button type="button" data-action="freeze" data-id="${item.id}">Freeze</button>
+        </span>
+      </td>
+    </tr>
+  `).join("");
+}
+
+function renderRecipes() {
+  const recommendations = recommendedRecipes();
+  document.querySelector("#recipePreferenceSummary").textContent = preferenceSummary();
+  document.querySelector("#recipeSourceSummary").textContent = `${state.recipeStatus} Unique recipes available: ${recipePool().length}.`;
+  document.querySelector("#recipeGrid").innerHTML = recommendations.map((recipe, index) => `
+    <article class="recipe-card ${index === 0 ? "is-best-match" : ""}">
+      <div>
+        <strong>${recipe.title}</strong>
+        <p>${recipe.body}</p>
+      </div>
+      <footer>
+        <span class="recipe-source">${recipe.source || "Recipe source"}</span>
+        <span>${formatPreference(recipe.cuisine)}</span>
+        ${recipe.tags.map((tag) => `<span>${tag}</span>`).join("")}
+      </footer>
+    </article>
+  `).join("") || `<p class="empty-state">No recipes match these preferences yet. Try relaxing one restriction in Settings.</p>`;
+}
+
+function renderSettings() {
+  if (!state.currentUser) return;
+  setPreferenceFormValues(settingsForm, state.currentUser.preferences);
+}
+
+function renderShoppingList() {
+  const container = document.querySelector("#shoppingList");
+  container.innerHTML = state.data.shoppingList.map((entry) => `
+    <article class="shopping-row">
+      <div>
+        <strong>${entry.item}</strong>
+        <p>${entry.quantity} · ${entry.category} · ${entry.source}</p>
+      </div>
+      <span class="row-actions">
+        <span class="shopping-status ${entry.status}">${shoppingStatusLabel(entry.status)}</span>
+        ${entry.status === "need" ? `<button type="button" data-shopping-action="bought" data-id="${entry.id}">Mark bought</button>` : ""}
+        <button type="button" data-shopping-action="remove" data-id="${entry.id}">Remove</button>
+      </span>
+    </article>
+  `).join("") || `<p class="empty-state">Your shopping list is empty. Build it from the meal plan or add an item manually.</p>`;
+  const phoneEntries = state.data.shoppingList.filter((entry) => entry.status !== "bought").slice(0, 3);
+  document.querySelector("#phoneShopping").innerHTML = phoneEntries.map((entry) => `
+    <article class="listing-row">
+      <strong>${entry.item}</strong>
+      <p>${entry.quantity} · ${shoppingStatusLabel(entry.status)}</p>
+    </article>
+  `).join("") || `<p class="empty-state">No shopping items yet.</p>`;
+}
+
+function shoppingStatusLabel(status) {
+  if (status === "have") return "Already have";
+  if (status === "bought") return "Bought";
+  return "Need to buy";
+}
+
+function renderPhonePreview() {
+  const rows = sortedItems().slice(0, 3);
+  document.querySelector("#phoneItems").innerHTML = rows.map((item) => `
+    <article class="phone-item">
+      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+      <div>
+        <strong>${item.name}</strong>
+        <p>${item.place}</p>
+      </div>
+      <span class="day-count">${item.days}d</span>
+    </article>
+  `).join("");
+}
+
+function renderAll() {
+  if (!state.data) return;
+  renderMetrics();
+  renderUseFirst();
+  renderAlerts();
+  renderMeals();
+  renderInventory();
+  renderRecipes();
+  renderShoppingList();
+  renderPhonePreview();
+  renderSettings();
+}
+
+function setView(view) {
+  state.activeView = view;
+  document.querySelector("#viewTitle").textContent = viewTitles[view];
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    button.classList.toggle("is-active", button.dataset.view === view);
+  });
+  document.querySelectorAll("[data-view-panel]").forEach((panel) => {
+    panel.classList.toggle("is-active", panel.dataset.viewPanel === view);
+  });
+}
+
+function addGrocery(form) {
+  const data = new FormData(form);
+  const name = data.get("name").trim();
+  const days = Number(data.get("days"));
+  if (!name || Number.isNaN(days)) return;
+  state.data.items.push({
+    id: crypto.randomUUID(),
+    name,
+    place: data.get("place"),
+    quantity: data.get("quantity").trim(),
+    days,
+    color: days <= 2 ? "#ee6d58" : "#1f8a5b"
+  });
+  form.reset();
+  form.elements.days.value = 4;
+  saveUserData();
+  renderAll();
+  showToast(`${name} added to inventory.`);
+}
+
+function scanReceipt() {
+  state.receiptScanCount += 1;
+  const additions = state.receiptScanCount % 2 === 1
+    ? [
+        { id: crypto.randomUUID(), name: "Mozzarella", place: "Fridge", quantity: "1 ball", days: 7, color: "#4776a7" },
+        { id: crypto.randomUUID(), name: "Basil", place: "Fridge", quantity: "1 bunch", days: 3, color: "#1f8a5b" }
+      ]
+    : [
+        { id: crypto.randomUUID(), name: "Bananas", place: "Counter", quantity: "5 units", days: 4, color: "#e0a52d" },
+        { id: crypto.randomUUID(), name: "Lentils", place: "Pantry", quantity: "1 bag", days: 30, color: "#8b6f48" }
+      ];
+  state.data.items.push(...additions);
+  saveUserData();
+  renderAll();
+  showToast("Receipt scanned. New groceries were added.");
+}
+
+function generateMealPlan() {
+  const recipes = recommendedRecipes().slice(0, 3);
+  state.data.mealPlan = recipes.map((recipe, index) => ({
+    day: ["Mon", "Tue", "Wed"][index],
+    title: recipe.title,
+    note: `${formatPreference(recipe.cuisine)} match for your preferences`
+  }));
+  saveUserData();
+  renderAll();
+  showToast("Meal plan generated from your preferences and expiring ingredients.");
+}
+
+function handleInventoryAction(action, id) {
+  const item = state.data.items.find((entry) => entry.id === id);
+  if (!item) return;
+  if (action === "use") {
+    state.data.items = state.data.items.filter((entry) => entry.id !== id);
+    state.data.savedKg += item.days <= 5 ? 0.4 : 0.2;
+    state.data.rescuedItems += 1;
+    showToast(`${item.name} marked as used. Impact updated.`);
+  }
+  if (action === "freeze") {
+    item.place = "Freezer";
+    item.days += 21;
+    showToast(`${item.name} moved to freezer and expiry extended.`);
+  }
+  saveUserData();
+  renderAll();
+}
+
+function addShoppingItem(form) {
+  const data = new FormData(form);
+  const item = data.get("item").trim();
+  const exists = hasInventoryItem(item);
+  upsertShoppingItem({
+    id: crypto.randomUUID(),
+    item,
+    quantity: data.get("quantity").trim(),
+    category: data.get("category"),
+    source: exists ? "Already in inventory" : "Manual",
+    status: exists ? "have" : "need"
+  });
+  form.reset();
+  saveUserData();
+  renderAll();
+  showToast(exists ? `${item} is already in your inventory.` : `${item} added to shopping list.`);
+}
+
+function hasInventoryItem(name) {
+  const needle = normalizeText(name);
+  return state.data.items.some((item) => {
+    const haystack = normalizeText(item.name);
+    return haystack === needle || haystack.includes(needle) || needle.includes(haystack);
+  });
+}
+
+function upsertShoppingItem(entry) {
+  const key = normalizeText(entry.item);
+  const existing = state.data.shoppingList.find((item) => normalizeText(item.item) === key && item.status !== "bought");
+  if (existing) {
+    existing.quantity = entry.quantity || existing.quantity;
+    existing.category = entry.category || existing.category;
+    existing.source = existing.source.includes(entry.source) ? existing.source : `${existing.source}, ${entry.source}`;
+    existing.status = existing.status === "have" ? "have" : entry.status;
+    return;
+  }
+  state.data.shoppingList.unshift(entry);
+}
+
+function buildShoppingListFromMealPlan() {
+  const recipes = recommendedRecipes();
+  const selectedTitles = new Set(state.data.mealPlan.map((meal) => meal.title));
+  const selectedRecipes = recipes.filter((recipe) => selectedTitles.has(recipe.title)).slice(0, 4);
+  selectedRecipes.forEach((recipe) => {
+    recipe.ingredients.forEach((ingredient) => {
+      if (!ingredient || ingredient.length < 3) return;
+      const have = hasInventoryItem(ingredient);
+      upsertShoppingItem({
+        id: crypto.randomUUID(),
+        item: ingredient,
+        quantity: "1 item",
+        category: inferShoppingCategory(ingredient),
+        source: recipe.title,
+        status: have ? "have" : "need"
+      });
+    });
+  });
+  saveUserData();
+  renderAll();
+  showToast("Shopping list rebuilt from meal plan and inventory.");
+}
+
+function inferShoppingCategory(name) {
+  const normalized = normalizeText(name);
+  if (["spinach", "tomato", "tomatoes", "carrot", "carrots", "basil", "ginger", "mushrooms"].some((word) => normalized.includes(word))) return "Produce";
+  if (["milk", "yogurt", "mozzarella", "egg", "eggs"].some((word) => normalized.includes(word))) return "Dairy";
+  if (["lentils", "pasta", "rice", "bread", "chickpeas"].some((word) => normalized.includes(word))) return "Pantry";
+  return "Other";
+}
+
+function handleShoppingAction(action, id) {
+  const entry = state.data.shoppingList.find((item) => item.id === id);
+  if (!entry) return;
+  if (action === "remove") {
+    state.data.shoppingList = state.data.shoppingList.filter((item) => item.id !== id);
+    showToast(`${entry.item} removed from shopping list.`);
+  }
+  if (action === "bought") {
+    entry.status = "bought";
+    if (!hasInventoryItem(entry.item)) {
+      state.data.items.push({
+        id: crypto.randomUUID(),
+        name: entry.item,
+        place: entry.category === "Frozen" ? "Freezer" : entry.category === "Pantry" ? "Pantry" : "Fridge",
+        quantity: entry.quantity,
+        days: 7,
+        color: "#1f8a5b"
+      });
+    }
+    showToast(`${entry.item} marked bought and added to inventory.`);
+  }
+  saveUserData();
+  renderAll();
+}
+
+async function syncTheMealDb() {
+  const candidates = sortedItems().slice(0, 8).map((item) => normalizeText(item.name).replaceAll(" ", "_"));
+  const fetched = [];
+  state.recipeStatus = "Fetching TheMealDB recipes...";
+  renderRecipes();
+  try {
+    for (const ingredient of candidates) {
+      const listResponse = await fetch(`${THEMEALDB_BASE}/filter.php?i=${encodeURIComponent(ingredient)}`);
+      if (!listResponse.ok) continue;
+      const listData = await listResponse.json();
+      const meals = (listData.meals || []).slice(0, 3);
+      for (const meal of meals) {
+        if (fetched.some((recipe) => recipe.externalId === meal.idMeal)) continue;
+        const detailResponse = await fetch(`${THEMEALDB_BASE}/lookup.php?i=${meal.idMeal}`);
+        if (!detailResponse.ok) continue;
+        const detailData = await detailResponse.json();
+        const detail = detailData.meals?.[0];
+        if (detail) fetched.push(normalizeMealDbRecipe(detail));
+      }
+      if (fetched.length >= 10) break;
+    }
+    const merged = dedupeRecipes([...state.data.mealDbRecipes, ...fetched]);
+    state.data.mealDbRecipes = merged.filter((recipe) => recipe.source === "TheMealDB");
+    state.recipeStatus = `TheMealDB synced ${fetched.length} recipes. Duplicates removed across sources.`;
+    saveUserData();
+    renderAll();
+    showToast(state.recipeStatus);
+  } catch (error) {
+    state.recipeStatus = "TheMealDB fetch failed. Local RecipeNLG recipes are still available.";
+    renderRecipes();
+    showToast("Could not fetch TheMealDB. Check connection and try again.");
+  }
+}
+
+function normalizeMealDbRecipe(meal) {
+  const ingredients = [];
+  for (let index = 1; index <= 20; index += 1) {
+    const ingredient = meal[`strIngredient${index}`]?.trim();
+    if (ingredient) ingredients.push(ingredient);
+  }
+  const cuisine = normalizeCuisine(meal.strArea);
+  return {
+    externalId: meal.idMeal,
+    title: meal.strMeal,
+    body: `TheMealDB recipe using ${ingredients.slice(0, 4).join(", ")}.`,
+    cuisine,
+    diet: inferDietTags(meal, ingredients),
+    restrictions: inferRestrictions(ingredients),
+    ingredients,
+    tags: [meal.strCategory || "Meal", formatPreference(cuisine), "TheMealDB"],
+    source: "TheMealDB"
+  };
+}
+
+function normalizeCuisine(area = "") {
+  const normalized = normalizeText(area);
+  if (["chinese", "japanese", "thai", "vietnamese", "malaysian"].includes(normalized)) return "asian";
+  if (["italian"].includes(normalized)) return "italian";
+  if (["mexican"].includes(normalized)) return "mexican";
+  if (["indian"].includes(normalized)) return "indian";
+  if (["american", "canadian"].includes(normalized)) return "american";
+  if (["greek", "spanish", "french", "turkish", "croatian", "moroccan"].includes(normalized)) return "mediterranean";
+  return normalized || "american";
+}
+
+function inferDietTags(meal, ingredients) {
+  const text = normalizeText(`${meal.strMeal} ${meal.strCategory} ${ingredients.join(" ")}`);
+  const meatWords = ["chicken", "beef", "pork", "lamb", "fish", "salmon", "tuna", "shrimp", "bacon", "sausage"];
+  const animalWords = [...meatWords, "egg", "eggs", "milk", "cheese", "cream", "yogurt", "butter"];
+  const tags = ["low-cost"];
+  if (!animalWords.some((word) => text.includes(word))) tags.push("vegan", "vegetarian");
+  else if (!meatWords.some((word) => text.includes(word))) tags.push("vegetarian");
+  if (["chickpea", "lentil", "bean", "egg", "chicken", "beef", "fish"].some((word) => text.includes(word))) tags.push("high-protein");
+  if (!["pasta", "bread", "flour", "noodle"].some((word) => text.includes(word))) tags.push("gluten-free");
+  if ((meal.strInstructions || "").length < 900) tags.push("quick");
+  return [...new Set(tags)];
+}
+
+function inferRestrictions(ingredients) {
+  const text = normalizeText(ingredients.join(" "));
+  const restrictions = [];
+  if (!["milk", "cheese", "cream", "yogurt", "butter"].some((word) => text.includes(word))) restrictions.push("dairy-free");
+  if (!["peanut", "almond", "cashew", "walnut", "nut"].some((word) => text.includes(word))) restrictions.push("nut-free");
+  return restrictions;
+}
+
+async function importRecipeNlgCsv(file) {
+  if (!file) return;
+  if (file.size > 15 * 1024 * 1024) {
+    state.recipeStatus = "RecipeNLG file is too large for browser import. Please use a filtered CSV under 15 MB.";
+    renderRecipes();
+    showToast("RecipeNLG import skipped: use a smaller filtered CSV.");
+    return;
+  }
+  const text = await file.text();
+  const recipes = parseRecipeNlgCsv(text).map((recipe) => ({ ...recipe, source: "RecipeNLG import" }));
+  state.data.recipeNlgRecipes = dedupeRecipes([...state.data.recipeNlgRecipes, ...recipes]).filter((recipe) => recipe.source?.startsWith("RecipeNLG"));
+  state.recipeStatus = `Imported ${recipes.length} RecipeNLG rows. Duplicates removed by title.`;
+  saveUserData();
+  renderAll();
+  showToast(state.recipeStatus);
+}
+
+function parseRecipeNlgCsv(text) {
+  const rows = parseCsvRows(text, 500);
+  if (rows.length < 2) return [];
+  const headers = rows[0].map((header) => normalizeText(header));
+  const titleIndex = findHeader(headers, ["title", "name"]);
+  const ingredientsIndex = findHeader(headers, ["ingredients", "ner"]);
+  const directionsIndex = findHeader(headers, ["directions", "instructions"]);
+  return rows.slice(1).map((row) => {
+    const title = row[titleIndex] || "RecipeNLG recipe";
+    const ingredients = parseIngredientList(row[ingredientsIndex]);
+    const body = row[directionsIndex] ? String(row[directionsIndex]).slice(0, 160) : `RecipeNLG recipe using ${ingredients.slice(0, 4).join(", ")}.`;
+    return {
+      title,
+      body,
+      cuisine: inferCuisineFromRecipe(title, ingredients),
+      diet: inferDietTags({ strMeal: title, strCategory: "", strInstructions: body }, ingredients),
+      restrictions: inferRestrictions(ingredients),
+      ingredients,
+      tags: ["RecipeNLG", "Imported", `${ingredients.length} ingredients`]
+    };
+  }).filter((recipe) => recipe.title && recipe.ingredients.length);
+}
+
+function findHeader(headers, candidates) {
+  const index = headers.findIndex((header) => candidates.some((candidate) => header.includes(candidate)));
+  return index === -1 ? 0 : index;
+}
+
+function parseIngredientList(value = "") {
+  const cleaned = String(value)
+    .replace(/^\[|\]$/g, "")
+    .replaceAll("\"", "")
+    .replaceAll("'", "");
+  return cleaned.split(/,\s*/).map((item) => item.trim()).filter(Boolean).slice(0, 16);
+}
+
+function inferCuisineFromRecipe(title, ingredients) {
+  const text = normalizeText(`${title} ${ingredients.join(" ")}`);
+  if (["soy", "ginger", "rice", "noodle", "sesame"].some((word) => text.includes(word))) return "asian";
+  if (["pasta", "basil", "parmesan", "mozzarella"].some((word) => text.includes(word))) return "italian";
+  if (["taco", "tortilla", "cilantro", "bean"].some((word) => text.includes(word))) return "mexican";
+  if (["curry", "dal", "lentil", "turmeric"].some((word) => text.includes(word))) return "indian";
+  if (["tomato", "olive", "chickpea", "yogurt"].some((word) => text.includes(word))) return "mediterranean";
+  return "american";
+}
+
+function parseCsvRows(text, limit = 500) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    const next = text[i + 1];
+    if (char === "\"" && quoted && next === "\"") {
+      cell += "\"";
+      i += 1;
+    } else if (char === "\"") {
+      quoted = !quoted;
+    } else if (char === "," && !quoted) {
+      row.push(cell);
+      cell = "";
+    } else if ((char === "\n" || char === "\r") && !quoted) {
+      if (char === "\r" && next === "\n") i += 1;
+      row.push(cell);
+      rows.push(row);
+      if (rows.length >= limit) break;
+      row = [];
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  if (row.length || cell) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+document.querySelector("#showLogin").addEventListener("click", () => setAuthMode("login"));
+document.querySelector("#showSignup").addEventListener("click", () => setAuthMode("signup"));
+document.querySelector("#fillDemo").addEventListener("click", () => {
+  loginForm.elements.email.value = DEMO_USER.email;
+  loginForm.elements.password.value = DEMO_USER.password;
+});
+
+loginForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const users = loadUsers();
+  const data = new FormData(loginForm);
+  const user = users.find((entry) => entry.email === data.get("email") && entry.password === data.get("password"));
+  if (!user) {
+    authMessage.textContent = "Email or password is incorrect.";
+    return;
+  }
+  login(user);
+});
+
+signupForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const users = loadUsers();
+  const data = new FormData(signupForm);
+  const email = data.get("email").trim().toLowerCase();
+  if (users.some((user) => user.email === email)) {
+    authMessage.textContent = "An account already exists for this email.";
+    return;
+  }
+  const user = {
+    name: data.get("name").trim(),
+    email,
+    password: data.get("password"),
+    preferences: collectPreferences(signupForm)
+  };
+  users.push(user);
+  saveUsers(users);
+  localStorage.setItem(stateKey(email), JSON.stringify(createDefaultData()));
+  login(user);
+});
+
+document.querySelector("#logoutButton").addEventListener("click", logout);
+document.querySelectorAll("[data-view]").forEach((button) => {
+  button.addEventListener("click", () => setView(button.dataset.view));
+});
+document.querySelector("#groceryForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  addGrocery(event.currentTarget);
+});
+document.querySelector("#scanReceipt").addEventListener("click", scanReceipt);
+document.querySelector("#generatePlan").addEventListener("click", generateMealPlan);
+document.querySelector("#refreshRecipes").addEventListener("click", generateMealPlan);
+document.querySelector("#syncMealDb").addEventListener("click", syncTheMealDb);
+document.querySelector("#recipeNlgImport").addEventListener("change", (event) => {
+  importRecipeNlgCsv(event.target.files[0]);
+  event.target.value = "";
+});
+document.querySelector("#inventorySearch").addEventListener("input", (event) => {
+  state.search = event.target.value;
+  renderInventory();
+});
+document.querySelector("#inventoryRows").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  if (button) handleInventoryAction(button.dataset.action, button.dataset.id);
+});
+document.querySelector("#shoppingForm").addEventListener("submit", (event) => {
+  event.preventDefault();
+  addShoppingItem(event.currentTarget);
+});
+document.querySelector("#buildShoppingList").addEventListener("click", buildShoppingListFromMealPlan);
+document.querySelector("#shoppingList").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-shopping-action]");
+  if (button) handleShoppingAction(button.dataset.shoppingAction, button.dataset.id);
+});
+settingsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  saveCurrentUserPreferences(collectPreferences(settingsForm));
+  generateMealPlan();
+  renderAll();
+  showToast("Preferences saved. Recommendations updated.");
+});
+document.querySelector("#phoneRefresh").addEventListener("click", () => {
+  state.data.items.push(state.data.items.shift());
+  saveUserData();
+  renderAll();
+  showToast("Mobile priority list refreshed.");
+});
+
+loadUsers();
+const sessionEmail = localStorage.getItem(SESSION_KEY);
+const sessionUser = loadUsers().find((user) => user.email === sessionEmail);
+if (sessionUser) login(sessionUser);

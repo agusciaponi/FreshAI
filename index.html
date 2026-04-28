@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>freash AI</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <main>
+      <section class="auth-screen" id="authScreen" aria-labelledby="authTitle">
+        <div class="auth-brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <path d="M16 4c6.4 0 11.7 4.9 12.3 11.1.5 5.9-3.5 11.1-9.2 12.3-5.9 1.2-11.8-2.2-13.8-7.8C2.2 11 8.7 4 16 4Z" fill="currentColor" opacity=".16"/>
+              <path d="M9.2 18.5c5.8-.3 10.8-3.1 13.7-8.4.8 7-3 12.4-10.1 13.6-2.2.4-3.6-1-3.6-3.2v-2Z" fill="currentColor"/>
+            </svg>
+          </span>
+          <div>
+            <strong>freash AI</strong>
+            <span>Kitchen waste prevention</span>
+          </div>
+        </div>
+
+        <div class="auth-layout">
+          <section class="auth-copy">
+            <p class="eyebrow">Design 2 product direction</p>
+            <h1 id="authTitle">Run your kitchen from what you already have.</h1>
+            <p>
+              Track groceries, prevent expiry waste, build meal plans, and share sealed surplus from one clean dashboard.
+            </p>
+            <div class="auth-proof">
+              <article>
+                <strong>82+</strong>
+                <span>eco-score target</span>
+              </article>
+              <article>
+                <strong>4.8 kg</strong>
+                <span>sample food saved</span>
+              </article>
+              <article>
+                <strong>Free</strong>
+                <span>consumer access</span>
+              </article>
+            </div>
+          </section>
+
+          <section class="auth-card" aria-label="Account access">
+            <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+              <button class="is-active" type="button" id="showLogin" aria-selected="true">Log in</button>
+              <button type="button" id="showSignup" aria-selected="false">Sign up</button>
+            </div>
+
+            <form class="auth-form is-active" id="loginForm">
+              <label>
+                Email
+                <input type="email" name="email" autocomplete="email" value="alex@freash.ai" required />
+              </label>
+              <label>
+                Password
+                <input type="password" name="password" autocomplete="current-password" value="FreshAi2026!" required />
+              </label>
+              <button class="primary-button" type="submit">Log in</button>
+              <button class="ghost-button" type="button" id="fillDemo">Use demo account</button>
+            </form>
+
+            <form class="auth-form" id="signupForm">
+              <label>
+                Name
+                <input type="text" name="name" autocomplete="name" placeholder="Your name" required />
+              </label>
+              <label>
+                Email
+                <input type="email" name="email" autocomplete="email" placeholder="you@example.com" required />
+              </label>
+              <label>
+                Password
+                <input type="password" name="password" autocomplete="new-password" minlength="8" placeholder="Minimum 8 characters" required />
+              </label>
+              <fieldset class="preference-fieldset">
+                <legend>Personalize recipe recommendations</legend>
+                <p>Choose what freash AI should prioritize. You can change this later in Settings.</p>
+                <div class="preference-group">
+                  <span>Diet</span>
+                  <label class="check-option"><input type="checkbox" name="diet" value="vegan" /> Vegan only</label>
+                  <label class="check-option"><input type="checkbox" name="diet" value="vegetarian" /> Vegetarian</label>
+                  <label class="check-option"><input type="checkbox" name="diet" value="high-protein" /> High protein</label>
+                  <label class="check-option"><input type="checkbox" name="diet" value="gluten-free" /> Gluten-free</label>
+                </div>
+                <div class="preference-group">
+                  <span>Cuisines</span>
+                  <label class="check-option"><input type="checkbox" name="cuisine" value="mediterranean" /> Mediterranean</label>
+                  <label class="check-option"><input type="checkbox" name="cuisine" value="asian" /> Asian</label>
+                  <label class="check-option"><input type="checkbox" name="cuisine" value="italian" /> Italian</label>
+                  <label class="check-option"><input type="checkbox" name="cuisine" value="mexican" /> Mexican</label>
+                  <label class="check-option"><input type="checkbox" name="cuisine" value="indian" /> Indian</label>
+                </div>
+              </fieldset>
+              <button class="primary-button" type="submit">Create account</button>
+            </form>
+
+            <p class="auth-message" id="authMessage" role="status" aria-live="polite"></p>
+            <p class="demo-note">Demo user: alex@freash.ai / FreshAi2026!</p>
+          </section>
+        </div>
+      </section>
+
+      <section class="app-shell is-hidden" id="appShell" aria-label="freash AI application">
+        <aside class="sidebar" aria-label="Primary navigation">
+          <div class="sidebar-brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 32 32">
+                <path d="M16 4c6.4 0 11.7 4.9 12.3 11.1.5 5.9-3.5 11.1-9.2 12.3-5.9 1.2-11.8-2.2-13.8-7.8C2.2 11 8.7 4 16 4Z" fill="currentColor" opacity=".16"/>
+                <path d="M9.2 18.5c5.8-.3 10.8-3.1 13.7-8.4.8 7-3 12.4-10.1 13.6-2.2.4-3.6-1-3.6-3.2v-2Z" fill="currentColor"/>
+              </svg>
+            </span>
+            <strong>freash AI</strong>
+          </div>
+
+          <nav class="side-nav">
+            <button class="is-active" type="button" data-view="dashboard">Dashboard</button>
+            <button type="button" data-view="inventory">Inventory</button>
+            <button type="button" data-view="recipes">Recipes</button>
+            <button type="button" data-view="shoppingList">Shopping list</button>
+            <button type="button" data-view="impact">Impact</button>
+            <button type="button" data-view="settings">Settings</button>
+            <button type="button" data-view="appPreview">App preview</button>
+          </nav>
+        </aside>
+
+        <div class="app-main">
+          <header class="topbar">
+            <div>
+              <p class="eyebrow">Shared kitchen</p>
+              <h2 id="viewTitle">Dashboard</h2>
+            </div>
+            <div class="account-area">
+              <span id="activeUserName">Alex</span>
+              <button class="ghost-button compact" type="button" id="logoutButton">Log out</button>
+            </div>
+          </header>
+
+          <section class="view is-active" id="dashboardView" data-view-panel="dashboard">
+            <div class="dashboard-grid">
+              <section class="hero-panel">
+                <div>
+                  <p class="eyebrow">Today</p>
+                  <h1>Use what expires first.</h1>
+                  <p>The dashboard prioritizes food that needs attention, then turns it into meals and a smart shopping list.</p>
+                </div>
+                <div class="hero-actions">
+                  <button class="primary-button" type="button" id="scanReceipt">Scan receipt</button>
+                  <button class="ghost-button" type="button" id="generatePlan">Generate meal plan</button>
+                </div>
+              </section>
+
+              <section class="metric-row" aria-label="Kitchen metrics">
+                <article>
+                  <span>Tracked items</span>
+                  <strong id="metricTracked">0</strong>
+                </article>
+                <article class="warning">
+                  <span>Expiring soon</span>
+                  <strong id="metricExpiring">0</strong>
+                </article>
+                <article>
+                  <span>Food saved</span>
+                  <strong><span id="metricSaved">0.0</span> kg</strong>
+                </article>
+                <article>
+                  <span>Eco-score</span>
+                  <strong id="metricScore">0</strong>
+                </article>
+              </section>
+
+              <section class="card use-first-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Priority</p>
+                    <h3>Use-first inventory</h3>
+                  </div>
+                  <span class="pill">Synced</span>
+                </div>
+                <div id="useFirstList" class="stack-list"></div>
+              </section>
+
+              <section class="card alerts-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Expiry control</p>
+                    <h3>Alerts</h3>
+                  </div>
+                </div>
+                <div id="alertList" class="stack-list"></div>
+              </section>
+
+              <section class="card meal-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">AI plan</p>
+                    <h3>This week</h3>
+                  </div>
+                </div>
+                <div id="mealPlanList" class="meal-list"></div>
+              </section>
+
+              <section class="card add-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Manual entry</p>
+                    <h3>Add grocery</h3>
+                  </div>
+                </div>
+                <form class="grocery-form" id="groceryForm">
+                  <label>
+                    Item
+                    <input type="text" name="name" placeholder="Spinach" required />
+                  </label>
+                  <label>
+                    Where
+                    <select name="place">
+                      <option>Fridge</option>
+                      <option>Pantry</option>
+                      <option>Counter</option>
+                      <option>Freezer</option>
+                    </select>
+                  </label>
+                  <label>
+                    Days left
+                    <input type="number" name="days" min="0" max="90" value="4" required />
+                  </label>
+                  <label>
+                    Quantity
+                    <input type="text" name="quantity" placeholder="1 pack" required />
+                  </label>
+                  <button class="primary-button" type="submit">Add item</button>
+                </form>
+              </section>
+            </div>
+          </section>
+
+          <section class="view" id="inventoryView" data-view-panel="inventory">
+            <section class="card full-card">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">Inventory</p>
+                  <h3>All groceries</h3>
+                </div>
+                <input class="search-input" type="search" id="inventorySearch" placeholder="Search inventory" />
+              </div>
+              <div class="table-wrap">
+                <table class="inventory-table">
+                  <thead>
+                    <tr>
+                      <th>Food</th>
+                      <th>Where</th>
+                      <th>Quantity</th>
+                      <th>Expires</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="inventoryRows"></tbody>
+                </table>
+              </div>
+            </section>
+          </section>
+
+          <section class="view" id="recipesView" data-view-panel="recipes">
+            <section class="card full-card">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">Personalized AI</p>
+                  <h3>Recipes from your kitchen</h3>
+                  <p class="muted-line" id="recipePreferenceSummary">Recommendations use your saved preferences.</p>
+                  <p class="muted-line" id="recipeSourceSummary">Sources: Local RecipeNLG subset and TheMealDB.</p>
+                </div>
+                <div class="header-actions">
+                  <button class="ghost-button" type="button" id="syncMealDb">Fetch TheMealDB</button>
+                  <label class="file-button">
+                    Import RecipeNLG CSV
+                    <input type="file" id="recipeNlgImport" accept=".csv,text/csv" />
+                  </label>
+                  <button class="primary-button" type="button" id="refreshRecipes">Refresh recipes</button>
+                </div>
+              </div>
+              <div id="recipeGrid" class="recipe-grid"></div>
+            </section>
+          </section>
+
+          <section class="view" id="shoppingListView" data-view-panel="shoppingList">
+            <div class="market-layout">
+              <section class="card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Smart shopping</p>
+                    <h3>Add item</h3>
+                    <p class="muted-line">Build a list without rebuying what is already in your pantry or fridge.</p>
+                  </div>
+                </div>
+                <form class="grocery-form" id="shoppingForm">
+                  <label>
+                    Item
+                    <input type="text" name="item" placeholder="Tofu" required />
+                  </label>
+                  <label>
+                    Quantity
+                    <input type="text" name="quantity" placeholder="1 pack" required />
+                  </label>
+                  <label>
+                    Category
+                    <select name="category">
+                      <option>Produce</option>
+                      <option>Dairy</option>
+                      <option>Pantry</option>
+                      <option>Protein</option>
+                      <option>Frozen</option>
+                      <option>Other</option>
+                    </select>
+                  </label>
+                  <button class="primary-button" type="submit">Add to shopping list</button>
+                </form>
+              </section>
+              <section class="card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Meal planning</p>
+                    <h3>Needed this week</h3>
+                    <p class="muted-line">Generated from the meal plan and checked against inventory.</p>
+                  </div>
+                  <button class="primary-button" type="button" id="buildShoppingList">Build from meal plan</button>
+                </div>
+                <div id="shoppingList" class="stack-list"></div>
+              </section>
+            </div>
+          </section>
+
+          <section class="view" id="impactView" data-view-panel="impact">
+            <section class="card full-card">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">Metrics</p>
+                  <h3>Waste reduction impact</h3>
+                </div>
+              </div>
+              <div class="impact-grid">
+                <article>
+                  <span>Food saved</span>
+                  <strong><span id="impactSaved">0.0</span> kg</strong>
+                  <div class="bar"><span id="savedBar"></span></div>
+                </article>
+                <article>
+                  <span>Eco-score</span>
+                  <strong id="impactScore">0</strong>
+                  <div class="bar"><span id="scoreBar"></span></div>
+                </article>
+                <article>
+                  <span>Items rescued</span>
+                  <strong id="impactRescued">0</strong>
+                  <div class="bar"><span id="rescuedBar"></span></div>
+                </article>
+              </div>
+            </section>
+          </section>
+
+          <section class="view" id="settingsView" data-view-panel="settings">
+            <section class="card settings-card">
+              <div class="section-header">
+                <div>
+                  <p class="eyebrow">Personalization</p>
+                  <h3>Recipe preferences</h3>
+                  <p class="muted-line">These settings are saved per user and drive recipe ranking, filtering, and meal planning.</p>
+                </div>
+              </div>
+              <form class="settings-form" id="settingsForm">
+                <fieldset class="preference-fieldset">
+                  <legend>Diet and nutrition</legend>
+                  <div class="preference-grid">
+                    <label class="check-option"><input type="checkbox" name="diet" value="vegan" /> Vegan only</label>
+                    <label class="check-option"><input type="checkbox" name="diet" value="vegetarian" /> Vegetarian</label>
+                    <label class="check-option"><input type="checkbox" name="diet" value="high-protein" /> High protein</label>
+                    <label class="check-option"><input type="checkbox" name="diet" value="gluten-free" /> Gluten-free</label>
+                    <label class="check-option"><input type="checkbox" name="diet" value="low-cost" /> Low cost</label>
+                    <label class="check-option"><input type="checkbox" name="diet" value="quick" /> Quick meals</label>
+                  </div>
+                </fieldset>
+                <fieldset class="preference-fieldset">
+                  <legend>Cuisine preferences</legend>
+                  <div class="preference-grid">
+                    <label class="check-option"><input type="checkbox" name="cuisine" value="mediterranean" /> Mediterranean</label>
+                    <label class="check-option"><input type="checkbox" name="cuisine" value="asian" /> Asian</label>
+                    <label class="check-option"><input type="checkbox" name="cuisine" value="italian" /> Italian</label>
+                    <label class="check-option"><input type="checkbox" name="cuisine" value="mexican" /> Mexican</label>
+                    <label class="check-option"><input type="checkbox" name="cuisine" value="indian" /> Indian</label>
+                    <label class="check-option"><input type="checkbox" name="cuisine" value="american" /> American</label>
+                  </div>
+                </fieldset>
+                <fieldset class="preference-fieldset">
+                  <legend>Restrictions</legend>
+                  <div class="preference-grid">
+                    <label class="check-option"><input type="checkbox" name="restriction" value="dairy-free" /> Dairy-free</label>
+                    <label class="check-option"><input type="checkbox" name="restriction" value="nut-free" /> Nut-free</label>
+                  </div>
+                </fieldset>
+                <button class="primary-button" type="submit">Save preferences</button>
+              </form>
+            </section>
+          </section>
+
+          <section class="view" id="appPreviewView" data-view-panel="appPreview">
+            <section class="mobile-preview-layout">
+              <div class="surface-copy">
+                <p class="eyebrow">Mobile app</p>
+                <h1>Same product, pocket-sized.</h1>
+                <p>The app preview uses the same inventory state as the web dashboard, so the priority list and eco-score match.</p>
+              </div>
+              <div class="phone-shell" aria-label="Mobile app preview">
+                <div class="phone-status">
+                  <span>9:41</span>
+                  <span>LTE 92%</span>
+                </div>
+                <div class="phone-header">
+                  <div>
+                    <p class="eyebrow">freash AI</p>
+                    <h2>Good kitchen day.</h2>
+                  </div>
+                  <button class="avatar-button" type="button" aria-label="Profile">A</button>
+                </div>
+                <div class="score-card">
+                  <div class="score-ring">
+                    <strong id="phoneScore">0</strong>
+                    <span>Eco-score</span>
+                  </div>
+                  <div>
+                    <h3>Keep food out of the bin</h3>
+                    <p id="phoneSummary">Your next actions are ready.</p>
+                  </div>
+                </div>
+                <div class="quick-actions">
+                  <button type="button">Scan</button>
+                  <button type="button">Add</button>
+                  <button type="button">Cook</button>
+                </div>
+                <section class="phone-card">
+                  <div class="section-header">
+                    <h3>Use first</h3>
+                    <button class="text-button" type="button" id="phoneRefresh">Refresh</button>
+                  </div>
+                  <div id="phoneItems" class="phone-items"></div>
+                </section>
+                <section class="phone-card">
+                  <div class="section-header">
+                    <h3>Shopping list</h3>
+                    <span class="pill">Synced</span>
+                  </div>
+                  <div id="phoneShopping"></div>
+                </section>
+              </div>
+            </section>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
