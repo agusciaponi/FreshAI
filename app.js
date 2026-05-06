@@ -1,6 +1,6 @@
 const DEMO_USER = {
   name: "Alex",
-  email: "alex@freash.ai",
+  email: "alex@fresh.ai",
   password: "FreshAi2026!",
   preferences: {
     diet: ["vegetarian", "quick"],
@@ -9,8 +9,8 @@ const DEMO_USER = {
   }
 };
 
-const USER_KEY = "freash-ai-users";
-const SESSION_KEY = "freash-ai-current-user";
+const USER_KEY = "fresh-ai-users";
+const SESSION_KEY = "fresh-ai-current-user";
 const THEMEALDB_BASE = "https://www.themealdb.com/api/json/v1/1";
 const DEFAULT_PREFERENCES = {
   diet: [],
@@ -193,7 +193,7 @@ function saveUsers(users) {
 }
 
 function stateKey(email) {
-  return `freash-ai-state-${email}`;
+  return `fresh-ai-state-${email}`;
 }
 
 function normalizePreferences(preferences = {}, fallback = DEFAULT_PREFERENCES) {
