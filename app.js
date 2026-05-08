@@ -18,18 +18,39 @@ const DEFAULT_PREFERENCES = {
   restriction: []
 };
 
-const defaultItems = [
-  { id: crypto.randomUUID(), name: "Spinach", place: "Fridge", quantity: "1 bag", days: 1, color: "#1f8a5b" },
-  { id: crypto.randomUUID(), name: "Bread", place: "Counter", quantity: "1 loaf", days: 1, color: "#c88d35" },
-  { id: crypto.randomUUID(), name: "Greek yogurt", place: "Fridge", quantity: "2 cups", days: 2, color: "#4776a7" },
-  { id: crypto.randomUUID(), name: "Cooked rice", place: "Fridge", quantity: "1 box", days: 2, color: "#f6b34b" },
-  { id: crypto.randomUUID(), name: "Mushrooms", place: "Fridge", quantity: "250 g", days: 3, color: "#765f4b" },
-  { id: crypto.randomUUID(), name: "Tomatoes", place: "Counter", quantity: "4 units", days: 4, color: "#ee6d58" },
-  { id: crypto.randomUUID(), name: "Milk", place: "Fridge", quantity: "1 bottle", days: 5, color: "#4776a7" },
-  { id: crypto.randomUUID(), name: "Carrots", place: "Fridge", quantity: "6 units", days: 6, color: "#f28a30" },
-  { id: crypto.randomUUID(), name: "Eggs", place: "Fridge", quantity: "8 units", days: 9, color: "#7d6b4f" },
-  { id: crypto.randomUUID(), name: "Pasta", place: "Pantry", quantity: "2 packs", days: 22, color: "#14324a" }
+const defaultItems = [];
+
+const SMART_EXPIRY_RULES = [
+  { days: 4, keywords: ["spinach", "espinaca", "lettuce", "lechuga", "tomato", "tomate", "apple", "manzana", "banana", "platano", "mushroom", "champinon", "carrot", "zanahoria", "broccoli", "brocoli", "avocado", "aguacate", "grapes", "uvas", "strawberry", "fresa", "orange", "naranja", "lemon", "limon", "pepper", "pimiento", "cucumber", "pepino", "potato", "patata", "onion", "cebolla", "garlic", "ajo", "fresh herbs", "hierbas"] },
+  { days: 5, keywords: ["milk", "leche", "yogurt", "yogur", "cheese", "queso", "cream", "crema", "butter", "mantequilla"] },
+  { days: 3, keywords: ["chicken", "pollo", "beef", "carne", "pork", "cerdo", "turkey", "pavo", "minced meat", "carne picada", "sausage", "salchicha"] },
+  { days: 2, keywords: ["fish", "pescado", "salmon", "atun", "tuna", "shrimp", "camarones"] },
+  { days: 3, keywords: ["bread", "pan", "bolleria", "pastry", "croissant", "baguette"] },
+  { days: 4, keywords: ["cooked rice", "rice cooked", "cooked pasta", "pasta cooked", "leftovers", "prepared meal", "ready to eat", "salsa", "sauce"] },
+  { days: 90, keywords: ["pasta", "rice", "arroz", "lentils", "lentejas", "chickpeas", "garbanzos", "beans", "frijoles", "canned", "lata", "oil", "aceite", "vinegar", "vinagre", "flour", "harina", "sugar", "azucar"] },
+  { days: 30, keywords: ["chips", "crisps", "cookies", "galletas", "crackers", "nuts", "frutos secos", "chocolate", "cereal"] },
+  { days: 180, keywords: ["frozen", "congelado"] },
+  { days: 14, keywords: ["eggs", "huevos"] }
 ];
+
+function normalizeExpiryText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function getSmartExpiryDays(productName) {
+  const normalizedName = normalizeExpiryText(productName);
+  let bestMatch = 7;
+
+  SMART_EXPIRY_RULES.forEach((rule) => {
+    const matches = rule.keywords.some((keyword) => normalizedName.includes(normalizeExpiryText(keyword)));
+    if (matches) bestMatch = Math.min(bestMatch, rule.days);
+  });
+
+  return bestMatch;
+}
 
 const recipeNlgSeedCatalog = [
   {
@@ -866,7 +887,7 @@ async function scanReceiptWithOCR() {
       name: item.name,
       place: "Fridge",
       quantity: item.quantityText || "1 item",
-      days: 7,
+      days: getSmartExpiryDays(item.name),
       color: "#1f8a5b"
     }));
 
