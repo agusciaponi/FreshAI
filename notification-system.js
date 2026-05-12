@@ -7,6 +7,12 @@ const NotificationSystem = (() => {
   const MAX_NOTIFICATIONS = 50;
   const STORAGE_KEY = "fresh-ai-notifications";
 
+  // In-memory sets to track which items have already triggered expiry
+  // notifications this session. Prevents re-creation after the user
+  // dismisses a notification, since renderAlerts() runs on every renderAll().
+  const notifiedCritical = new Set();
+  const notifiedWarning = new Set();
+
   // Initialize storage
   const initStorage = () => {
     if (!localStorage.getItem(STORAGE_KEY)) {
@@ -34,7 +40,6 @@ const NotificationSystem = (() => {
   // Save notifications to storage
   const saveNotifications = (notifications) => {
     try {
-      // Keep only the last MAX_NOTIFICATIONS
       const toStore = notifications.slice(-MAX_NOTIFICATIONS);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(toStore));
     } catch (error) {
@@ -46,6 +51,7 @@ const NotificationSystem = (() => {
   const createNotification = (message, type = "info", icon = "ℹ️", severity = "normal") => {
     return {
       id: `notif-${Date.now()}-${Math.random()}`,
+      // Store plain text — escapeHtml is only for rendering
       message: String(message),
       type,
       icon,
@@ -111,105 +117,108 @@ const NotificationSystem = (() => {
     }
   };
 
-  // Render notifications to DOM
+  // Render notifications to DOM — only shows UNREAD notifications
   const renderNotifications = () => {
     const container = document.querySelector("#notificationContainer");
     if (!container) return;
 
-    const notifications = getNotifications();
-    const recentNotifications = notifications.slice(-5).reverse(); // Show last 5
+    // FIX: Only show unread notifications. Previously all notifications
+    // (including dismissed ones) were re-rendered because there was no
+    // isRead filter here — closing one just added the class but kept
+    // the item in the next render cycle.
+    const unread = getUnreadNotifications().slice(-5).reverse();
 
-    container.innerHTML = recentNotifications
+    if (unread.length === 0) {
+      container.innerHTML = "";
+      return;
+    }
+
+    container.innerHTML = unread
       .map((notif) => {
-        const readClass = notif.isRead ? "is-read" : "";
         const severityClass = notif.severity === "critical" ? "notification-critical" : "";
         const typeClass = `notification-${notif.type}`;
-        const classes = `notification ${typeClass} ${severityClass} ${readClass}`;
+        const classes = `notification ${typeClass} ${severityClass}`.trim();
 
         return `
-          <div class="${classes}" data-notification-id="${notif.id}" role="status" aria-live="polite">
+          <div class="${classes}" data-notification-id="${escapeHtml(notif.id)}" role="status" aria-live="polite">
             <div class="notification-content">
               <span class="notification-icon" aria-hidden="true">${notif.icon}</span>
               <span class="notification-message">${escapeHtml(notif.message)}</span>
             </div>
-            <button 
-              type="button" 
-              class="notification-close" 
+            <button
+              type="button"
+              class="notification-close"
               aria-label="Close notification"
-              data-close-id="${notif.id}"
-            >
-              ×
-            </button>
+              data-close-id="${escapeHtml(notif.id)}"
+            >×</button>
           </div>
         `;
       })
       .join("");
 
-    // Add event listeners for close buttons
+    // Add close button listeners
     container.querySelectorAll(".notification-close").forEach((button) => {
       button.addEventListener("click", (event) => {
         const notificationId = event.currentTarget.dataset.closeId;
+        // Hide immediately so there's no flicker between markAsRead and re-render
+        const el = event.currentTarget.closest(".notification");
+        if (el) {
+          el.style.animation = "slideOutRight 0.25s ease-out forwards";
+        }
         markAsRead(notificationId);
-        event.currentTarget.closest(".notification").style.animation = "slideOutRight 0.3s ease-out";
-        setTimeout(() => renderNotifications(), 300);
+        // Re-render after animation completes
+        setTimeout(() => renderNotifications(), 280);
       });
     });
   };
 
-  // Check for expiring items and create notifications
+  // Check for expiring items and create notifications.
+  // Uses in-memory Sets (notifiedCritical / notifiedWarning) so that once
+  // a notification is created for an item this session it is never recreated,
+  // even if the user dismisses it and renderAll() fires again.
   const checkExpiryItems = (items, criticalThreshold = 1, warningThreshold = 3) => {
     if (!Array.isArray(items)) return;
 
     items.forEach((item) => {
       const daysLeft = item.days || 0;
+      const key = item.name;
 
-      // Critical: expires today or tomorrow
       if (daysLeft <= criticalThreshold) {
-        const notification = createNotification(
-          `🚨 ${escapeHtml(item.name)} expires TODAY!`,
-          "expiry",
-          "🚨",
-          "critical"
-        );
-        // Check if we already have a recent notification for this item
-        const existing = getNotifications().find(
-          (n) => n.message.includes(item.name) && n.severity === "critical" && n.type === "expiry"
-        );
-        if (!existing) {
+        if (!notifiedCritical.has(key)) {
+          notifiedCritical.add(key);
+          const notification = createNotification(
+            `${key} expires TODAY!`,
+            "expiry",
+            "🚨",
+            "critical"
+          );
           addNotification(notification);
           renderNotifications();
         }
-      }
-      // Warning: expires in 2-3 days
-      else if (daysLeft <= warningThreshold) {
-        const notification = createNotification(
-          `⚠️ ${escapeHtml(item.name)} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
-          "expiry",
-          "⚠️",
-          "warning"
-        );
-        // Check if we already have a recent notification for this item
-        const existing = getNotifications().find(
-          (n) => n.message.includes(item.name) && n.severity === "warning" && n.type === "expiry"
-        );
-        if (!existing) {
+      } else if (daysLeft <= warningThreshold) {
+        if (!notifiedWarning.has(key)) {
+          notifiedWarning.add(key);
+          const notification = createNotification(
+            `${key} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
+            "expiry",
+            "⚠️",
+            "warning"
+          );
           addNotification(notification);
-          // Auto-dismiss warning notifications
           setTimeout(() => {
             markAsRead(notification.id);
             renderNotifications();
           }, NOTIFICATION_TIMEOUT);
+          renderNotifications();
         }
       }
     });
   };
 
-  // Public methods for creating specific notification types
   const notifySuccess = (message) => {
     const notification = createNotification(message, "success", "✓", "normal");
     addNotification(notification);
     renderNotifications();
-    // Auto-dismiss success notifications
     setTimeout(() => {
       markAsRead(notification.id);
       renderNotifications();
@@ -220,7 +229,6 @@ const NotificationSystem = (() => {
     const notification = createNotification(message, "warning", "⚠️", "warning");
     addNotification(notification);
     renderNotifications();
-    // Auto-dismiss warning notifications
     setTimeout(() => {
       markAsRead(notification.id);
       renderNotifications();
@@ -231,7 +239,6 @@ const NotificationSystem = (() => {
     const notification = createNotification(message, "error", "✕", "normal");
     addNotification(notification);
     renderNotifications();
-    // Auto-dismiss error notifications after longer time
     setTimeout(() => {
       markAsRead(notification.id);
       renderNotifications();
@@ -242,21 +249,18 @@ const NotificationSystem = (() => {
     const notification = createNotification(message, "info", "ℹ️", "normal");
     addNotification(notification);
     renderNotifications();
-    // Auto-dismiss info notifications
     setTimeout(() => {
       markAsRead(notification.id);
       renderNotifications();
     }, NOTIFICATION_TIMEOUT);
   };
 
-  // Initialize on load
   const init = () => {
     initStorage();
     renderNotifications();
     updateBadge();
   };
 
-  // Public API
   return {
     init,
     checkExpiryItems,
