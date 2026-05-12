@@ -914,6 +914,7 @@ async function scanReceiptWithOCR() {
     const message = error instanceof Error ? error.message : String(error || "Unknown error");
     showToast(`OCR failed: ${message}`);
   }
+}
 function scanReceipt() {
   state.receiptScanCount += 1;
   const additions = state.receiptScanCount % 2 === 1
