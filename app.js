@@ -18,18 +18,39 @@ const DEFAULT_PREFERENCES = {
   restriction: []
 };
 
-const defaultItems = [
-  { id: crypto.randomUUID(), name: "Spinach", place: "Fridge", quantity: "1 bag", days: 1, color: "#1f8a5b" },
-  { id: crypto.randomUUID(), name: "Bread", place: "Counter", quantity: "1 loaf", days: 1, color: "#c88d35" },
-  { id: crypto.randomUUID(), name: "Greek yogurt", place: "Fridge", quantity: "2 cups", days: 2, color: "#4776a7" },
-  { id: crypto.randomUUID(), name: "Cooked rice", place: "Fridge", quantity: "1 box", days: 2, color: "#f6b34b" },
-  { id: crypto.randomUUID(), name: "Mushrooms", place: "Fridge", quantity: "250 g", days: 3, color: "#765f4b" },
-  { id: crypto.randomUUID(), name: "Tomatoes", place: "Counter", quantity: "4 units", days: 4, color: "#ee6d58" },
-  { id: crypto.randomUUID(), name: "Milk", place: "Fridge", quantity: "1 bottle", days: 5, color: "#4776a7" },
-  { id: crypto.randomUUID(), name: "Carrots", place: "Fridge", quantity: "6 units", days: 6, color: "#f28a30" },
-  { id: crypto.randomUUID(), name: "Eggs", place: "Fridge", quantity: "8 units", days: 9, color: "#7d6b4f" },
-  { id: crypto.randomUUID(), name: "Pasta", place: "Pantry", quantity: "2 packs", days: 22, color: "#14324a" }
+const defaultItems = [];
+
+const SMART_EXPIRY_RULES = [
+  { days: 4, keywords: ["spinach", "espinaca", "lettuce", "lechuga", "tomato", "tomate", "apple", "manzana", "banana", "platano", "mushroom", "champinon", "carrot", "zanahoria", "broccoli", "brocoli", "avocado", "aguacate", "grapes", "uvas", "strawberry", "fresa", "orange", "naranja", "lemon", "limon", "pepper", "pimiento", "cucumber", "pepino", "potato", "patata", "onion", "cebolla", "garlic", "ajo", "fresh herbs", "hierbas"] },
+  { days: 5, keywords: ["milk", "leche", "yogurt", "yogur", "cheese", "queso", "cream", "crema", "butter", "mantequilla"] },
+  { days: 3, keywords: ["chicken", "pollo", "beef", "carne", "pork", "cerdo", "turkey", "pavo", "minced meat", "carne picada", "sausage", "salchicha"] },
+  { days: 2, keywords: ["fish", "pescado", "salmon", "atun", "tuna", "shrimp", "camarones"] },
+  { days: 3, keywords: ["bread", "pan", "bolleria", "pastry", "croissant", "baguette"] },
+  { days: 4, keywords: ["cooked rice", "rice cooked", "cooked pasta", "pasta cooked", "leftovers", "prepared meal", "ready to eat", "salsa", "sauce"] },
+  { days: 90, keywords: ["pasta", "rice", "arroz", "lentils", "lentejas", "chickpeas", "garbanzos", "beans", "frijoles", "canned", "lata", "oil", "aceite", "vinegar", "vinagre", "flour", "harina", "sugar", "azucar"] },
+  { days: 30, keywords: ["chips", "crisps", "cookies", "galletas", "crackers", "nuts", "frutos secos", "chocolate", "cereal"] },
+  { days: 180, keywords: ["frozen", "congelado"] },
+  { days: 14, keywords: ["eggs", "huevos"] }
 ];
+
+function normalizeExpiryText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function getSmartExpiryDays(productName) {
+  const normalizedName = normalizeExpiryText(productName);
+  let bestMatch = 7;
+
+  SMART_EXPIRY_RULES.forEach((rule) => {
+    const matches = rule.keywords.some((keyword) => normalizedName.includes(normalizeExpiryText(keyword)));
+    if (matches) bestMatch = Math.min(bestMatch, rule.days);
+  });
+
+  return bestMatch;
+}
 
 const recipeNlgSeedCatalog = [
   {
@@ -169,6 +190,199 @@ const loginForm = document.querySelector("#loginForm");
 const signupForm = document.querySelector("#signupForm");
 const settingsForm = document.querySelector("#settingsForm");
 const toast = document.querySelector("#toast");
+
+class MercadonaReceiptParser {
+  parseReceipt(rawText) {
+    const lines = String(rawText || "")
+      .split(/\r?\n/)
+      .map((line) => line.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+
+    if (!lines.length) return [];
+
+    const tableStart = this.findTableStart(lines);
+    const startIndex = tableStart === -1 ? 0 : tableStart;
+    const tableEnd = this.findTableEnd(lines, startIndex);
+    const items = [];
+
+    for (let index = startIndex; index < tableEnd; index += 1) {
+      const line = lines[index];
+      if (!line || this.isIgnorableLine(line)) continue;
+
+      const weightedItem = this.parseWeightedItem(lines, index);
+      if (weightedItem) {
+        items.push(weightedItem.item);
+        index = weightedItem.nextIndex;
+        continue;
+      }
+
+      const normalItem = this.parseNormalItem(line);
+      if (normalItem) items.push(normalItem);
+    }
+
+    return items.filter((item) => item?.name);
+  }
+
+  findTableStart(lines) {
+    for (let index = 0; index < lines.length; index += 1) {
+      const normalized = this.normalizeForMatching(lines[index]);
+      const hasDescription = normalized.includes("descripcion") || normalized.includes("descripci");
+      const hasPrice = normalized.includes("precio") || normalized.includes("importe");
+      if (!hasDescription || !hasPrice) continue;
+      let start = index + 1;
+      while (start < lines.length && this.isSeparatorLine(lines[start])) start += 1;
+      return start;
+    }
+    return -1;
+  }
+
+  findTableEnd(lines, startIndex = 0) {
+    for (let index = startIndex; index < lines.length; index += 1) {
+      const normalized = this.normalizeForMatching(lines[index]);
+      if (/\btotal\b/.test(normalized) || normalized.includes("tarjeta") || normalized.includes("efectivo")) {
+        return index;
+      }
+    }
+    return lines.length;
+  }
+
+  parseNormalItem(line) {
+    const matches = [...line.matchAll(/\d+[,.]\d{2}/g)];
+    if (!matches.length) return null;
+
+    const firstPriceIndex = matches[0].index ?? -1;
+    if (firstPriceIndex <= 0) return null;
+
+    const rawName = line.slice(0, firstPriceIndex).trim();
+    const name = this.cleanItemName(rawName);
+    if (!name) return null;
+
+    const prices = matches.map((match) => this.parseSpanishNumber(match[0])).filter((value) => Number.isFinite(value));
+    if (!prices.length) return null;
+
+    let unitPrice = prices[0];
+    let totalPrice = prices[0];
+    let unitCount = 1;
+
+    if (prices.length >= 2) {
+      unitPrice = prices[prices.length - 2];
+      totalPrice = prices[prices.length - 1];
+      const inferredUnits = totalPrice / unitPrice;
+      const roundedUnits = Math.round(inferredUnits);
+      if (unitPrice > 0 && roundedUnits > 1 && Math.abs(inferredUnits - roundedUnits) < 0.05) {
+        unitCount = roundedUnits;
+      }
+    }
+
+    return {
+      name,
+      unitPrice,
+      totalPrice,
+      unitCount,
+      quantityText: unitCount === 1 ? "1 item" : `${unitCount} units`
+    };
+  }
+
+  parseWeightedItem(lines, index) {
+    const nameLine = lines[index];
+    const detailLine = lines[index + 1];
+    if (!nameLine || !detailLine) return null;
+
+    const normalizedDetails = this.normalizeForMatching(detailLine);
+    if (!normalizedDetails.includes("kg") || !normalizedDetails.includes("/kg")) return null;
+
+    const priceMatches = [...detailLine.matchAll(/\d+[,.]\d{2,3}/g)];
+    const weightMatch = detailLine.match(/(\d+[,.]\d{2,3})\s*kg/i);
+    if (!weightMatch || priceMatches.length < 2) return null;
+
+    const name = this.cleanItemName(nameLine);
+    const weightKg = this.parseSpanishNumber(weightMatch[1]);
+    const unitPrice = this.parseSpanishNumber(priceMatches[priceMatches.length - 2][0]);
+    const totalPrice = this.parseSpanishNumber(priceMatches[priceMatches.length - 1][0]);
+    if (!name || !Number.isFinite(weightKg) || !Number.isFinite(unitPrice) || !Number.isFinite(totalPrice)) return null;
+
+    return {
+      item: {
+        name,
+        unitPrice,
+        totalPrice,
+        unitCount: 1,
+        weightKg,
+        quantityText: `${weightMatch[1]} kg`
+      },
+      nextIndex: index + 1
+    };
+  }
+
+  parseSpanishNumber(str) {
+    const normalized = String(str || "")
+      .replace(/\./g, "")
+      .replace(",", ".");
+    const value = Number.parseFloat(normalized);
+    return Number.isFinite(value) ? value : NaN;
+  }
+
+  cleanItemName(name) {
+    const collapsed = String(name || "")
+      .replace(/[|_=*~`]+/g, " ")
+      .replace(/[^\p{L}\p{N}&/%+.\- ]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!collapsed) return "";
+
+    const normalized = this.normalizeForMatching(collapsed);
+    if (!/[a-z0-9]/i.test(collapsed) || normalized.length < 2) return "";
+    if (/(fecha|hora|ticket|caja|empleado|importe|precio|descripcion|mercadona|iva|subtotal|total)/.test(normalized)) {
+      return "";
+    }
+
+    return collapsed
+      .split(" ")
+      .map((word) => {
+        if (/^[A-Z0-9]{1,3}$/.test(word)) return word;
+        const lower = word.toLowerCase();
+        return lower.charAt(0).toUpperCase() + lower.slice(1);
+      })
+      .join(" ");
+  }
+
+  isIgnorableLine(line) {
+    const normalized = this.normalizeForMatching(line);
+    if (!normalized) return true;
+    if (this.isSeparatorLine(line)) return true;
+    return [
+      "mercadona",
+      "ticket",
+      "caja",
+      "fecha",
+      "hora",
+      "tarjeta",
+      "efectivo",
+      "iva",
+      "base imponible",
+      "subtotal",
+      "total",
+      "euros",
+      "gracias"
+    ].some((fragment) => normalized.includes(fragment));
+  }
+
+  isSeparatorLine(line) {
+    return /^[-=_.\s]+$/.test(String(line || ""));
+  }
+
+  normalizeForMatching(value) {
+    return String(value || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+}
+
+const receiptFileInput = document.querySelector("#receiptFileInput");
+const mercadonaReceiptParser = new MercadonaReceiptParser();
 
 function loadUsers() {
   const rawUsers = JSON.parse(localStorage.getItem(USER_KEY) || "[]");
@@ -631,6 +845,75 @@ function addGrocery(form) {
   NotificationSystem.notifySuccess(`${name} added to inventory.`);
 }
 
+async function scanReceiptWithOCR() {
+  if (!receiptFileInput) {
+    showToast("Receipt upload is not available right now.");
+    return;
+  }
+  if (!window.Tesseract?.recognize) {
+    showToast("OCR is not available right now.");
+    return;
+  }
+
+  receiptFileInput.value = "";
+  const file = await new Promise((resolve) => {
+    const handleChange = () => resolve(receiptFileInput.files?.[0] || null);
+    receiptFileInput.addEventListener("change", handleChange, { once: true });
+    receiptFileInput.click();
+  });
+
+  if (!file) return;
+
+  const allowedTypes = new Set(["image/jpeg", "image/jpg", "image/png"]);
+  if (!allowedTypes.has(file.type)) {
+    showToast("Please select a JPG or PNG receipt image.");
+    return;
+  }
+
+  showToast("Processing receipt with OCR...");
+
+  try {
+    let lastProgressBucket = 0;
+    const result = await window.Tesseract.recognize(file, "spa", {
+      logger: (message) => {
+        if (message.status !== "recognizing text" || typeof message.progress !== "number") return;
+        const bucket = Math.min(100, Math.floor(message.progress * 5) * 20);
+        if (bucket >= 20 && bucket !== lastProgressBucket) {
+          lastProgressBucket = bucket;
+          showToast(`OCR: ${bucket}%`);
+        }
+      }
+    });
+
+    const rawText = result?.data?.text?.trim();
+    if (!rawText) {
+      showToast("No text found. Try a clearer image.");
+      return;
+    }
+
+    const parsedItems = mercadonaReceiptParser.parseReceipt(rawText);
+    if (!parsedItems.length) {
+      showToast("Could not extract items. The receipt format might be different.");
+      return;
+    }
+
+    const inventoryItems = parsedItems.map((item) => ({
+      id: crypto.randomUUID(),
+      name: item.name,
+      place: "Fridge",
+      quantity: item.quantityText || "1 item",
+      days: getSmartExpiryDays(item.name),
+      color: "#1f8a5b"
+    }));
+
+    state.data.items.push(...inventoryItems);
+    saveUserData();
+    renderAll();
+    showToast(`✅ Added ${inventoryItems.length} item${inventoryItems.length === 1 ? "" : "s"} from receipt to inventory`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error || "Unknown error");
+    showToast(`OCR failed: ${message}`);
+  }
 function scanReceipt() {
   state.receiptScanCount += 1;
   const additions = state.receiptScanCount % 2 === 1
@@ -1019,7 +1302,7 @@ document.querySelector("#groceryForm").addEventListener("submit", (event) => {
   event.preventDefault();
   addGrocery(event.currentTarget);
 });
-document.querySelector("#scanReceipt").addEventListener("click", scanReceipt);
+document.querySelector("#scanReceipt").addEventListener("click", scanReceiptWithOCR);
 document.querySelector("#generatePlan").addEventListener("click", generateMealPlan);
 document.querySelector("#refreshRecipes").addEventListener("click", generateMealPlan);
 document.querySelector("#syncMealDb").addEventListener("click", syncTheMealDb);
