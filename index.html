@@ -9,6 +9,7 @@
     <title>fresh AI</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="styles.css?v=20260506-redesign-2" />
+     <link rel="stylesheet" href="notification-styles.css" />
   </head>
   <body>
     <main>
@@ -139,10 +140,17 @@
               <h2 id="viewTitle">Dashboard</h2>
             </div>
             <div class="account-area">
+              <button class="notification-bell-button" type="button" id="notificationBell" aria-label="Notifications">
+                🔔
+                <span class="badge" id="notificationBadge" class="is-hidden">0</span>
+              </button>
               <span id="activeUserName">Alex</span>
               <button class="ghost-button compact" type="button" id="logoutButton">Log out</button>
             </div>
           </header>
+          
+          <!-- Notification container -->
+          <div id="notificationContainer" aria-label="Notifications" aria-live="polite" aria-atomic="false"></div>
 
           <section class="view is-active" id="dashboardView" data-view-panel="dashboard">
             <div class="dashboard-grid">
@@ -466,6 +474,8 @@
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="notification-system.js"></script>
     <script src="app.js"></script>
+    
   </body>
 </html>
