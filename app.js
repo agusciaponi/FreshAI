@@ -550,6 +550,11 @@ function login(user) {
   authScreen.classList.add("is-hidden");
   appShell.classList.remove("is-hidden");
   document.querySelector("#activeUserName").textContent = user.name;
+  
+  // Initialize notifications
+  NotificationSystem.renderNotifications();
+  NotificationSystem.updateBadge();
+  
   renderAll();
 }
 
@@ -673,6 +678,12 @@ function renderUseFirst() {
 function renderAlerts() {
   const container = document.querySelector("#alertList");
   const rows = expiringItems().slice(0, 4);
+  
+  // Check for expiring items and create notifications
+  if (state.data) {
+    NotificationSystem.checkExpiryItems(state.data.items, 1, 3);
+  }
+  
   container.innerHTML = rows.length ? rows.map((item) => `
     <article class="alert-row">
       <span class="alert-badge">${item.days}</span>
@@ -790,13 +801,16 @@ function renderAll() {
   if (!state.data) return;
   renderMetrics();
   renderUseFirst();
-  renderAlerts();
+  renderAlerts();  // This now triggers notification checks
   renderMeals();
   renderInventory();
   renderRecipes();
   renderShoppingList();
   renderPhonePreview();
   renderSettings();
+  
+  // Update notification badge
+  NotificationSystem.updateBadge();
 }
 
 function setView(view) {
@@ -827,7 +841,8 @@ function addGrocery(form) {
   form.elements.days.value = 4;
   saveUserData();
   renderAll();
-  showToast(`${name} added to inventory.`);
+  // showToast(`${name} added to inventory.`);
+  NotificationSystem.notifySuccess(`${name} added to inventory.`);
 }
 
 async function scanReceiptWithOCR() {
@@ -899,6 +914,23 @@ async function scanReceiptWithOCR() {
     const message = error instanceof Error ? error.message : String(error || "Unknown error");
     showToast(`OCR failed: ${message}`);
   }
+function scanReceipt() {
+  state.receiptScanCount += 1;
+  const additions = state.receiptScanCount % 2 === 1
+    ? [
+        { id: crypto.randomUUID(), name: "Mozzarella", place: "Fridge", quantity: "1 ball", days: 7, color: "#4776a7" },
+        { id: crypto.randomUUID(), name: "Basil", place: "Fridge", quantity: "1 bunch", days: 3, color: "#1f8a5b" }
+      ]
+    : [
+        { id: crypto.randomUUID(), name: "Bananas", place: "Counter", quantity: "5 units", days: 4, color: "#e0a52d" },
+        { id: crypto.randomUUID(), name: "Lentils", place: "Pantry", quantity: "1 bag", days: 30, color: "#8b6f48" }
+      ];
+  state.data.items.push(...additions);
+  saveUserData();
+  renderAll();
+  // showToast("Receipt scanned. New groceries were added.");
+  NotificationSystem.notifySuccess("Receipt scanned. New groceries were added.");
+
 }
 
 function generateMealPlan() {
@@ -910,7 +942,9 @@ function generateMealPlan() {
   }));
   saveUserData();
   renderAll();
-  showToast("Meal plan generated from your preferences and expiring ingredients.");
+  // showToast("Meal plan generated from your preferences and expiring ingredients.");
+  NotificationSystem.notifySuccess("Meal plan generated from your preferences and expiring ingredients.");
+
 }
 
 function handleInventoryAction(action, id) {
@@ -920,12 +954,12 @@ function handleInventoryAction(action, id) {
     state.data.items = state.data.items.filter((entry) => entry.id !== id);
     state.data.savedKg += item.days <= 5 ? 0.4 : 0.2;
     state.data.rescuedItems += 1;
-    showToast(`${item.name} marked as used. Impact updated.`);
+    NotificationSystem.notifySuccess(`${item.name} marked as used. Impact updated.`);
   }
   if (action === "freeze") {
     item.place = "Freezer";
     item.days += 21;
-    showToast(`${item.name} moved to freezer and expiry extended.`);
+    NotificationSystem.notifySuccess(`${item.name} moved to freezer and expiry extended.`);
   }
   saveUserData();
   renderAll();
@@ -946,7 +980,9 @@ function addShoppingItem(form) {
   form.reset();
   saveUserData();
   renderAll();
-  showToast(exists ? `${item} is already in your inventory.` : `${item} added to shopping list.`);
+  // showToast(exists ? `${item} is already in your inventory.` : `${item} added to shopping list.`);
+  NotificationSystem.notifySuccess(exists ? `${item} is already in your inventory.` : `${item} added to shopping list.`);
+
 }
 
 function hasInventoryItem(name) {
@@ -990,7 +1026,9 @@ function buildShoppingListFromMealPlan() {
   });
   saveUserData();
   renderAll();
-  showToast("Shopping list rebuilt from meal plan and inventory.");
+  // showToast("Shopping list rebuilt from meal plan and inventory.");
+  NotificationSystem.notifySuccess("Shopping list rebuilt from meal plan and inventory.");
+
 }
 
 function inferShoppingCategory(name) {
@@ -1208,7 +1246,14 @@ function parseCsvRows(text, limit = 500) {
   }
   return rows;
 }
-
+// Notification bell button
+document.querySelector("#notificationBell").addEventListener("click", () => {
+  const unread = NotificationSystem.getUnreadNotifications();
+  if (unread.length > 0) {
+    NotificationSystem.markAllAsRead();
+    NotificationSystem.updateBadge();
+  }
+});
 document.querySelector("#showLogin").addEventListener("click", () => setAuthMode("login"));
 document.querySelector("#showSignup").addEventListener("click", () => setAuthMode("signup"));
 document.querySelector("#fillDemo").addEventListener("click", () => {
