@@ -129,7 +129,6 @@
             <button type="button" data-view="shoppingList">Shopping list</button>
             <button type="button" data-view="impact">Impact</button>
             <button type="button" data-view="settings">Settings</button>
-            <button type="button" data-view="appPreview">App preview</button>
           </nav>
         </aside>
 
@@ -259,20 +258,7 @@
                 </div>
                 <input class="search-input" type="search" id="inventorySearch" placeholder="Search inventory" />
               </div>
-              <div class="table-wrap">
-                <table class="inventory-table">
-                  <thead>
-                    <tr>
-                      <th>Food</th>
-                      <th>Where</th>
-                      <th>Quantity</th>
-                      <th>Expires</th>
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody id="inventoryRows"></tbody>
-                </table>
-              </div>
+              <div class="inventory-grid" id="inventoryGrid"></div>
             </section>
           </section>
 
@@ -417,57 +403,6 @@
             </section>
           </section>
 
-          <section class="view" id="appPreviewView" data-view-panel="appPreview">
-            <section class="mobile-preview-layout">
-              <div class="surface-copy">
-                <p class="eyebrow">Mobile app</p>
-                <h1>Same product, pocket-sized.</h1>
-                <p>The app preview uses the same inventory state as the web dashboard, so the priority list and eco-score match.</p>
-              </div>
-              <div class="phone-shell" aria-label="Mobile app preview">
-                <div class="phone-status">
-                  <span>9:41</span>
-                  <span>LTE 92%</span>
-                </div>
-                <div class="phone-header">
-                  <div>
-                    <p class="eyebrow">fresh AI</p>
-                    <h2>Good kitchen day.</h2>
-                  </div>
-                  <button class="avatar-button" type="button" aria-label="Profile">A</button>
-                </div>
-                <div class="score-card">
-                  <div class="score-ring">
-                    <strong id="phoneScore">0</strong>
-                    <span>Eco-score</span>
-                  </div>
-                  <div>
-                    <h3>Keep food out of the bin</h3>
-                    <p id="phoneSummary">Your next actions are ready.</p>
-                  </div>
-                </div>
-                <div class="quick-actions">
-                  <button type="button">Scan</button>
-                  <button type="button">Add</button>
-                  <button type="button">Cook</button>
-                </div>
-                <section class="phone-card">
-                  <div class="section-header">
-                    <h3>Use first</h3>
-                    <button class="text-button" type="button" id="phoneRefresh">Refresh</button>
-                  </div>
-                  <div id="phoneItems" class="phone-items"></div>
-                </section>
-                <section class="phone-card">
-                  <div class="section-header">
-                    <h3>Shopping list</h3>
-                    <span class="pill">Synced</span>
-                  </div>
-                  <div id="phoneShopping"></div>
-                </section>
-              </div>
-            </section>
-          </section>
         </div>
       </section>
     </main>

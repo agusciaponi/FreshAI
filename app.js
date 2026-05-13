@@ -179,8 +179,7 @@ const viewTitles = {
   recipes: "Recipes",
   shoppingList: "Shopping list",
   impact: "Impact",
-  settings: "Settings",
-  appPreview: "Mobile app preview"
+  settings: "Settings"
 };
 
 const authScreen = document.querySelector("#authScreen");
@@ -656,8 +655,10 @@ function renderMetrics() {
   document.querySelector("#savedBar").style.width = `${Math.min(100, state.data.savedKg * 9)}%`;
   document.querySelector("#scoreBar").style.width = `${score}%`;
   document.querySelector("#rescuedBar").style.width = `${Math.min(100, state.data.rescuedItems * 5)}%`;
-  document.querySelector("#phoneScore").textContent = score;
-  document.querySelector("#phoneSummary").textContent = `${expiringItems().length} item${expiringItems().length === 1 ? "" : "s"} need attention this week.`;
+  const phoneScore = document.querySelector("#phoneScore");
+  const phoneSummary = document.querySelector("#phoneSummary");
+  if (phoneScore) phoneScore.textContent = score;
+  if (phoneSummary) phoneSummary.textContent = `${expiringItems().length} item${expiringItems().length === 1 ? "" : "s"} need attention this week.`;
 }
 
 function renderUseFirst() {
@@ -708,25 +709,57 @@ function renderMeals() {
 function renderInventory() {
   const search = state.search.trim().toLowerCase();
   const rows = sortedItems().filter((item) => item.name.toLowerCase().includes(search));
-  document.querySelector("#inventoryRows").innerHTML = rows.map((item) => `
-    <tr>
-      <td>
-        <span class="food-name">
-          <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
-          ${item.name}
-        </span>
-      </td>
-      <td>${item.place}</td>
-      <td>${item.quantity}</td>
-      <td>${item.days === 0 ? "Today" : `${item.days} day${item.days === 1 ? "" : "s"}`}</td>
-      <td>
-        <span class="row-actions">
-          <button type="button" data-action="use" data-id="${item.id}">Mark used</button>
-          <button type="button" data-action="freeze" data-id="${item.id}">Freeze</button>
-        </span>
-      </td>
-    </tr>
-  `).join("");
+  const storageGroups = ["Pantry", "Freezer", "Counter", "Fridge"];
+
+  document.querySelector("#inventoryGrid").innerHTML = storageGroups.map((place) => {
+    const items = rows.filter((item) => item.place === place);
+    return `
+      <section class="inventory-block">
+        <div class="block-header">
+          <div>
+            <p class="eyebrow">${place}</p>
+            <h4>${items.length} item${items.length === 1 ? "" : "s"}</h4>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="inventory-table">
+            <thead>
+              <tr>
+                <th>Food</th>
+                <th>Quantity</th>
+                <th>Expires</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${items.length ? items.map((item) => `
+                <tr>
+                  <td>
+                    <span class="food-name">
+                      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+                      ${item.name}
+                    </span>
+                  </td>
+                  <td>${item.quantity}</td>
+                  <td>${item.days === 0 ? "Today" : `${item.days} day${item.days === 1 ? "" : "s"}`}</td>
+                  <td>
+                    <span class="row-actions">
+                      <button type="button" data-action="use" data-id="${item.id}">Mark used</button>
+                      <button type="button" data-action="freeze" data-id="${item.id}">Freeze</button>
+                    </span>
+                  </td>
+                </tr>
+              `).join("") : `
+                <tr>
+                  <td colspan="4" class="empty-cell">No items in ${place.toLowerCase()}.</td>
+                </tr>
+              `}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `;
+  }).join("");
 }
 
 function renderRecipes() {
@@ -806,7 +839,6 @@ function renderAll() {
   renderInventory();
   renderRecipes();
   renderShoppingList();
-  renderPhonePreview();
   renderSettings();
   
   // Update notification badge
@@ -1315,7 +1347,7 @@ document.querySelector("#inventorySearch").addEventListener("input", (event) => 
   state.search = event.target.value;
   renderInventory();
 });
-document.querySelector("#inventoryRows").addEventListener("click", (event) => {
+document.querySelector("#inventoryGrid").addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
   if (button) handleInventoryAction(button.dataset.action, button.dataset.id);
 });
@@ -1334,12 +1366,6 @@ settingsForm.addEventListener("submit", (event) => {
   generateMealPlan();
   renderAll();
   showToast("Preferences saved. Recommendations updated.");
-});
-document.querySelector("#phoneRefresh").addEventListener("click", () => {
-  state.data.items.push(state.data.items.shift());
-  saveUserData();
-  renderAll();
-  showToast("Mobile priority list refreshed.");
 });
 
 loadUsers();
