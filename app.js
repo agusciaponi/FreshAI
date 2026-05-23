@@ -677,7 +677,9 @@ function renderMetrics() {
 
 function renderUseFirst() {
   const container = document.querySelector("#useFirstList");
-  const rows = sortedItems().slice(0, 6);
+  const rows = sortedItems()
+    .filter((item) => item.days >= 0)
+    .slice(0, 6);
   container.innerHTML = rows.map((item) => `
     <article class="list-row">
       <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
@@ -700,11 +702,11 @@ function renderAlerts() {
   }
   
   container.innerHTML = rows.length ? rows.map((item) => `
-    <article class="alert-row">
-      <span class="alert-badge">${item.days}</span>
+    <article class="alert-row ${item.days < 0 ? "is-expired" : ""}">
+      <span class="alert-badge ${item.days < 0 ? "alert-badge-expired" : ""}">${item.days < 0 ? "☠️" : item.days}</span>
       <div>
-        <strong>${item.name} needs a plan</strong>
-        <p>${item.days <= 1 ? "Use today, freeze, or share it." : "Plan it into a recipe before it is forgotten."}</p>
+        <strong>${item.days < 0 ? `${item.name} has expired` : `${item.name} needs a plan`}</strong>
+        <p>${item.days < 0 ? "You were too late to save it" : (item.days <= 1 ? "Use it today or freeze it!" : "Plan it into a recipe before it is forgotten.")}</p>
       </div>
     </article>
   `).join("") : `<p class="empty-state">No urgent expiry alerts.</p>`;

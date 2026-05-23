@@ -346,7 +346,7 @@ main {
 
 
 .auth-card {
-  align-self: start;
+  align-self: srart;
   padding: 18px;
   border: 1px solid var(--ink);
   border-radius: var(--radius);
@@ -799,6 +799,18 @@ input[type="checkbox"] {
   background: #fff4d8;
 }
 
+/* Expired alerts background (match notification-expired grey) */
+.alert-row.is-expired {
+  background: linear-gradient(135deg, #f2f2f2 0%, #e6e6e6 100%);
+}
+
+/* Days left badge (light red) */
+.alert-row:not(.is-expired) .alert-badge {
+  background: var(--tomato);
+}
+
+/* Expired badge skull remains black (see .alert-badge-expired) */
+
 .meal-row,
 .listing-row {
   display: grid;
@@ -859,6 +871,16 @@ input[type="checkbox"] {
   background: var(--tomato);
   color: white;
 }
+
+/* Expired items (days < 0) => skull on black */
+.alert-badge-expired {
+  background: #222;
+  color: #fff;
+} 
+
+
+
+
 
 .grocery-form {
   display: grid;
