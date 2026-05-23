@@ -574,9 +574,18 @@ function expiringItems() {
 }
 
 function ecoScore() {
-  const score = 88 - expiringItems().length + Math.round(state.data.savedKg);
-  return Math.max(62, Math.min(98, score));
+  // Eco-score is now a rescue ratio based on how many items are expired.
+  // Used items are tracked as: total original items (state.data.items + rescued count)
+  // Expired items are those with days < 0.
+  const expiredCount = sortedItems().filter((item) => item.days < 0).length;
+  const totalTracked = (state.data.items?.length || 0) + (state.data.rescuedItems ?? 0);
+  if (totalTracked <= 0) return 0;
+
+  const rescuedRatio = Math.max(0, Math.min(1, 1 - expiredCount / totalTracked));
+  // Map ratio to 0-100 eco-score
+  return Math.round(rescuedRatio * 100);
 }
+
 
 function itemSubtitle(item) {
   return `${item.place} item, ${item.quantity}, ${item.days === 0 ? "expires today" : `${item.days} day${item.days === 1 ? "" : "s"} left`}`;
@@ -647,10 +656,15 @@ function renderMetrics() {
   const score = ecoScore();
   document.querySelector("#metricTracked").textContent = state.data.items.length;
   document.querySelector("#metricExpiring").textContent = expiringItems().length;
-  document.querySelector("#metricSaved").textContent = state.data.savedKg.toFixed(1);
+  const rescuedCount = state.data.rescuedItems ?? 0;
+  document.querySelector("#metricRescued").textContent = rescuedCount;
+
+
   document.querySelector("#metricScore").textContent = score;
-  document.querySelector("#impactSaved").textContent = state.data.savedKg.toFixed(1);
+  const expiredCount = sortedItems().filter((item) => item.days < 0).length;
+  document.querySelector("#impactSaved").textContent = expiredCount;
   document.querySelector("#impactScore").textContent = score;
+
   document.querySelector("#impactRescued").textContent = state.data.rescuedItems;
   document.querySelector("#savedBar").style.width = `${Math.min(100, state.data.savedKg * 9)}%`;
   document.querySelector("#scoreBar").style.width = `${score}%`;

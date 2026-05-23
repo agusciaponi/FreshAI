@@ -183,7 +183,21 @@ const NotificationSystem = (() => {
       const daysLeft = item.days || 0;
       const key = item.name;
 
-      if (daysLeft <= criticalThreshold) {
+      // New: expired items (days < 0) => black alert
+      if (daysLeft < 0) {
+        const expiredKey = `expired:${key}`;
+        if (!notifiedCritical.has(expiredKey)) {
+          notifiedCritical.add(expiredKey);
+          const notification = createNotification(
+            `${key} has expired`,
+            "expired",
+            "⚫",
+            "normal"
+          );
+          addNotification(notification);
+          renderNotifications();
+        }
+      } else if (daysLeft <= criticalThreshold) {
         if (!notifiedCritical.has(key)) {
           notifiedCritical.add(key);
           const notification = createNotification(
@@ -212,6 +226,7 @@ const NotificationSystem = (() => {
           renderNotifications();
         }
       }
+
     });
   };
 

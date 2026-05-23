@@ -87,6 +87,17 @@
   font-weight: bold;
 }
 
+/* Expired items (days < 0) => black */
+.notification-expired {
+  border-left-color: #111;
+  background: linear-gradient(135deg, #f2f2f2 0%, #e6e6e6 100%);
+}
+
+.notification-expired .notification-icon {
+  color: #111;
+}
+
+
 /* Notification Content */
 .notification-content {
   display: flex;

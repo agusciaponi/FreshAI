@@ -316,6 +316,12 @@ main {
   background: #fff1cb;
 }
 
+#impactSaved {
+  font-size: clamp(1.8rem, 3vw, 2.7rem);
+  line-height: 1;
+  color: var(--ink);
+}
+
 .auth-proof article:nth-child(3),
 .metric-row article:nth-child(4),
 .impact-grid article:nth-child(3) {
@@ -327,6 +333,7 @@ main {
 .impact-grid strong {
   font-size: clamp(1.8rem, 3vw, 2.7rem);
   line-height: 1;
+  color: var(--ink);
 }
 
 .auth-proof span,
@@ -336,6 +343,7 @@ main {
   font-size: .82rem;
   font-weight: 850;
 }
+
 
 .auth-card {
   align-self: start;
@@ -666,10 +674,14 @@ input[type="checkbox"] {
   align-content: space-between;
 }
 
+
 .metric-row .warning {
   border-color: rgba(240, 93, 67, .35);
   background: #ffe7df;
 }
+
+
+
 
 .card,
 .full-card {
