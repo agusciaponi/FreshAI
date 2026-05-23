@@ -574,17 +574,20 @@ function expiringItems() {
 }
 
 function ecoScore() {
-  // Eco-score is now a rescue ratio based on how many items are expired.
-  // Used items are tracked as: total original items (state.data.items + rescued count)
-  // Expired items are those with days < 0.
-  const expiredCount = sortedItems().filter((item) => item.days < 0).length;
-  const totalTracked = (state.data.items?.length || 0) + (state.data.rescuedItems ?? 0);
-  if (totalTracked <= 0) return 0;
+  // Eco-score represents how many items were rescued vs how many expired.
+  // Rescued items: state.data.rescuedItems
+  // Expired items: state.data.expiredRemovedCount (items removed from inventory while expired)
+  // If that counter doesn't exist yet, fall back to items still tracked in inventory with days < 0.
+  const rescuedCount = state.data.rescuedItems ?? 0;
+  const expiredCount = state.data.expiredRemovedCount ?? sortedItems().filter((item) => item.days < 0).length;
 
-  const rescuedRatio = Math.max(0, Math.min(1, 1 - expiredCount / totalTracked));
-  // Map ratio to 0-100 eco-score
+  const total = rescuedCount + expiredCount;
+  if (total <= 0) return "--";
+
+  const rescuedRatio = Math.max(0, Math.min(1, rescuedCount / total));
   return Math.round(rescuedRatio * 100);
 }
+
 
 
 function itemSubtitle(item) {
@@ -658,17 +661,20 @@ function renderMetrics() {
   document.querySelector("#metricExpiring").textContent = expiringItems().length;
   const rescuedCount = state.data.rescuedItems ?? 0;
   document.querySelector("#metricRescued").textContent = rescuedCount;
+  document.querySelector("#impactRescued").textContent = rescuedCount;
 
+  // Impact page counters should match dashboard metrics.
+  const expiredCount = state.data.expiredRemovedCount ?? expiringItems().filter((item) => item.days < 0).length;
+  document.querySelector("#impactSaved").textContent = expiredCount;
 
   document.querySelector("#metricScore").textContent = score;
-  const expiredCount = sortedItems().filter((item) => item.days < 0).length;
-  document.querySelector("#impactSaved").textContent = expiredCount;
-  document.querySelector("#impactScore").textContent = score;
+  // If user removed an expired item from inventory UI, keep it in the impact counter.
 
-  document.querySelector("#impactRescued").textContent = state.data.rescuedItems;
-  document.querySelector("#savedBar").style.width = `${Math.min(100, state.data.savedKg * 9)}%`;
+
+  document.querySelector("#impactScore").textContent = score;
   document.querySelector("#scoreBar").style.width = `${score}%`;
-  document.querySelector("#rescuedBar").style.width = `${Math.min(100, state.data.rescuedItems * 5)}%`;
+
+
   const phoneScore = document.querySelector("#phoneScore");
   const phoneSummary = document.querySelector("#phoneSummary");
   if (phoneScore) phoneScore.textContent = score;
@@ -680,17 +686,21 @@ function renderUseFirst() {
   const rows = sortedItems()
     .filter((item) => item.days >= 0)
     .slice(0, 6);
-  container.innerHTML = rows.map((item) => `
-    <article class="list-row">
-      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
-      <div>
-        <strong>${item.name}</strong>
-        <p>${itemSubtitle(item)}</p>
-      </div>
-      <span class="day-count">${item.days}d</span>
-    </article>
-  `).join("");
+
+  container.innerHTML = rows.length
+    ? rows.map((item) => `
+        <article class="list-row">
+          <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+          <div>
+            <strong>${item.name}</strong>
+            <p>${itemSubtitle(item)}</p>
+          </div>
+          <span class="day-count">${item.days}d</span>
+        </article>
+      `).join("")
+    : `<p class="empty-state">No items currently in the inventory</p>`;
 }
+
 
 function renderAlerts() {
   const container = document.querySelector("#alertList");
@@ -752,7 +762,7 @@ function renderInventory() {
                 <tr>
                   <td>
                     <span class="food-name">
-                      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+                      <span class="color-dot" style="background:${item.days < 0 ? '#222' : item.color}" aria-hidden="true"></span>
                       ${item.name}
                     </span>
                   </td>
@@ -760,8 +770,12 @@ function renderInventory() {
                   <td>${item.days === 0 ? "Today" : `${item.days} day${item.days === 1 ? "" : "s"}`}</td>
                   <td>
                     <span class="row-actions">
-                      <button type="button" data-action="use" data-id="${item.id}">Mark used</button>
-                      <button type="button" data-action="freeze" data-id="${item.id}">Freeze</button>
+                      ${item.days < 0 ? `
+                        <button type="button" data-action="remove" data-id="${item.id}">Remove</button>
+                      ` : `
+                        <button type="button" data-action="use" data-id="${item.id}">Mark used</button>
+                        <button type="button" data-action="freeze" data-id="${item.id}">Freeze</button>
+                      `}
                     </span>
                   </td>
                 </tr>
@@ -999,17 +1013,33 @@ function generateMealPlan() {
 function handleInventoryAction(action, id) {
   const item = state.data.items.find((entry) => entry.id === id);
   if (!item) return;
+
   if (action === "use") {
     state.data.items = state.data.items.filter((entry) => entry.id !== id);
-    state.data.savedKg += item.days <= 5 ? 0.4 : 0.2;
-    state.data.rescuedItems += 1;
-    NotificationSystem.notifySuccess(`${item.name} marked as used. Impact updated.`);
+    // Only count a successful "rescue" if the item was not already expired.
+    if (item.days >= 0) {
+      state.data.savedKg += item.days <= 5 ? 0.4 : 0.2;
+      state.data.rescuedItems += 1;
+      NotificationSystem.notifySuccess(`${item.name} marked as used. Impact updated.`);
+    } else {
+      NotificationSystem.notifySuccess(`${item.name} discarded (already expired).`);
+    }
   }
+
   if (action === "freeze") {
     item.place = "Freezer";
     item.days += 21;
     NotificationSystem.notifySuccess(`${item.name} moved to freezer and expiry extended.`);
   }
+
+  if (action === "remove") {
+    // Keep expired items in the impact counter, but remove from inventory UI.
+    // We do this by tracking them separately.
+    state.data.expiredRemovedCount = (state.data.expiredRemovedCount ?? 0) + 1;
+    state.data.items = state.data.items.filter((entry) => entry.id !== id);
+    NotificationSystem.notifyInfo(`${item.name} removed from the inventory.`);
+  }
+
   saveUserData();
   renderAll();
 }

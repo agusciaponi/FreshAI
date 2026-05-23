@@ -317,9 +317,15 @@ main {
 }
 
 #impactSaved {
-  font-size: clamp(1.8rem, 3vw, 2.7rem);
+  font-size: clamp(2rem, 3.4vw, 3rem);
   line-height: 1;
   color: var(--ink);
+}
+
+.metric-row strong {
+  font-size: clamp(2rem, 3.4vw, 3rem);
+  line-height: 1;
+  font-weight: 950;
 }
 
 .auth-proof article:nth-child(3),
@@ -339,10 +345,37 @@ main {
 .auth-proof span,
 .metric-row span,
 .impact-grid span {
-  color: var(--muted);
-  font-size: .82rem;
-  font-weight: 850;
+  color: var(--ink-soft);
+  font-size: 1.02rem;
+  font-weight: 950;
+  align-self: start;
 }
+
+.metric-row article {
+  align-items: center;
+}
+
+.metric-row article {
+  justify-items: start;
+}
+
+.metric-row strong {
+  text-align: left;
+}
+
+.metric-row span {
+  text-align: left;
+}
+
+.metric-row article {
+  align-content: center;
+}
+
+/* .metric-inline-score removed: Eco-score now uses the same tile markup as other dashboard metrics. */
+
+
+
+
 
 
 .auth-card {
@@ -1089,14 +1122,51 @@ tbody tr:hover {
 
 .impact-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* Give the Eco-score tile a touch more horizontal space */
+  grid-template-columns: 1fr 1fr 1.15fr;
   gap: 14px;
 }
 
 .impact-grid article {
-  min-height: 230px;
+  /* Shorter tiles vertically on the Impact page */
+  min-height: 190px;
   align-content: space-between;
 }
+
+.impact-value {
+  /* keep numeric tiles tight so we can free vertical space */
+  display: flex;
+  align-items: center;
+}
+
+.eco-score-tile {
+  /* give the eco tile a dedicated row for number + bar */
+  display: grid;
+}
+
+.eco-score-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.eco-score-row strong {
+  flex: 0 0 auto;
+}
+
+.eco-score-row .bar {
+  flex: 1 1 auto;
+  height: 14px;
+  margin-top: 0;
+}
+
+
+
+/* Eco-score alignment is handled by .eco-score-tile / .eco-score-row */
+
+
+
+
 
 .bar {
   height: 14px;
@@ -1110,8 +1180,11 @@ tbody tr:hover {
   width: 40%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--green), var(--lime), var(--amber));
+  /* Invert gradient direction (left-to-right) */
+  background: linear-gradient(90deg, var(--amber), var(--lime), var(--green));
 }
+
+
 
 .settings-card {
   max-width: 1060px;
