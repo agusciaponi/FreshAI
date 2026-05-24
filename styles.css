@@ -334,6 +334,10 @@ main {
   background: #dff1fb;
 }
 
+.impact-grid article:nth-child(4) {
+  background: #e2f6d5;
+}
+
 .auth-proof strong,
 .metric-row strong,
 .impact-grid strong {
@@ -981,11 +985,94 @@ table {
 
 th,
 td {
-  padding: 14px 12px;
+  padding: 14px 8px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   word-break: break-word;
 }
+
+/* Inventory layout: make FOOD/QUANTITY/EXPIRES columns tighter and leave space for action buttons */
+.inventory-table {
+  /* Predictable sizing so the Action column has room for a stable 3x2 button arrangement */
+  table-layout: fixed;
+}
+
+/* Food/Quantity/Expires: keep these columns tight + equally spaced */
+.inventory-table th:nth-child(1),
+.inventory-table td:nth-child(1) {
+  width: 22%;
+}
+
+.inventory-table th:nth-child(2),
+.inventory-table td:nth-child(2) {
+  width: 15%;
+}
+
+.inventory-table th:nth-child(3),
+.inventory-table td:nth-child(3) {
+  width: 18%;
+}
+
+/* Action column: more space for 2-column button grid */
+.inventory-table th:nth-child(4),
+.inventory-table td:nth-child(4) {
+  width: 45%;
+}
+
+
+.inventory-table th:nth-child(1),
+.inventory-table td:nth-child(1),
+.inventory-table th:nth-child(2),
+.inventory-table td:nth-child(2),
+.inventory-table th:nth-child(3),
+.inventory-table td:nth-child(3) {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.inventory-table td:nth-child(4) {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+/* Action buttons: 2-column grid so buttons have enough room for text */
+.inventory-table .row-actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  justify-items: stretch;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.inventory-table .row-actions button {
+  min-height: 36px;
+  min-width: 0;
+  padding: 8px 6px;
+  width: 100%;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: .78rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.inventory-table td:nth-child(4),
+.inventory-table th:nth-child(4) {
+  white-space: normal;
+}
+
+
+/* Keep the header row readable on narrow screens */
+@media (max-width: 880px) {
+  .inventory-table .row-actions {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 
 th {
   background: var(--ink);
@@ -1013,9 +1100,10 @@ tbody tr:hover {
 
 .row-actions button {
   min-height: 34px;
-  padding: 7px 9px;
+  padding: 7px 6px;
   font-size: .78rem;
 }
+
 
 .search-input {
   max-width: 280px;
@@ -1122,8 +1210,8 @@ tbody tr:hover {
 
 .impact-grid {
   display: grid;
-  /* Give the Eco-score tile a touch more horizontal space */
-  grid-template-columns: 1fr 1fr 1.15fr;
+  /* 2 numeric tiles + eco-score + streak */
+  grid-template-columns: 1fr 1fr 1.15fr 1fr;
   gap: 14px;
 }
 
@@ -1131,6 +1219,22 @@ tbody tr:hover {
   /* Shorter tiles vertically on the Impact page */
   min-height: 190px;
   align-content: space-between;
+}
+
+.streak-tile {
+  display: grid;
+  gap: 4px;
+}
+
+.streak-tile .impact-value strong {
+  font-size: clamp(2rem, 3.4vw, 3rem);
+  line-height: 1;
+}
+
+.streak-label {
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.35;
 }
 
 .impact-value {
@@ -1531,4 +1635,31 @@ tbody tr:hover {
     border-width: 8px;
     border-radius: 28px;
   }
+}
+
+/* ── Eco-score history charts ── */
+.impact-charts-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.eco-chart {
+  min-height: 120px;
+}
+
+@media (max-width: 880px) {
+  .impact-charts-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Dashboard streak label ── */
+.metric-streak-label {
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 750;
+  margin: 0;
+  line-height: 1.3;
 }

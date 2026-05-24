@@ -174,8 +174,9 @@
                   <strong id="metricExpiring">0</strong>
                 </article>
                 <article>
-                  <span>Items rescued</span>
-                  <strong id="metricRescued">0</strong>
+                  <span>No-expiry streak</span>
+                  <strong id="metricStreak">--</strong>
+                  <p class="metric-streak-label" id="metricStreakLabel">days</p>
                 </article>
                 <article>
                   <span>Eco-score</span>
@@ -362,10 +363,39 @@
                   </div>
                 </article>
 
+                <article class="streak-tile">
+                  <span>No-expiry streak</span>
+                  <div class="impact-value">
+                    <strong id="impactStreak">--</strong>
+                  </div>
+                  <p class="streak-label" id="impactStreakLabel">No expiry recorded yet</p>
+                </article>
 
               </div>
 
             </section>
+
+            <div class="impact-charts-row">
+              <section class="card full-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Weekly</p>
+                    <h3>Last 4 weeks</h3>
+                  </div>
+                </div>
+                <div class="eco-chart" id="ecoChartWeekly"></div>
+              </section>
+              <section class="card full-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Monthly</p>
+                    <h3>Last 6 months</h3>
+                  </div>
+                </div>
+                <div class="eco-chart" id="ecoChartMonthly"></div>
+              </section>
+            </div>
+
           </section>
 
           <section class="view" id="settingsView" data-view-panel="settings">
