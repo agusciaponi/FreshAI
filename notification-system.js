@@ -191,7 +191,7 @@ const NotificationSystem = (() => {
           const notification = createNotification(
             `${key} has expired`,
             "expired",
-            "⚫",
+            "☠️",
             "normal"
           );
           addNotification(notification);

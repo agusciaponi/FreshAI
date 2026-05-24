@@ -476,6 +476,8 @@ function createDefaultData() {
     mealDbRecipes: [],
     savedKg: 4.8,
     rescuedItems: 12,
+    lastExpiredDate: null,
+    ecoScoreHistory: [],
     mealPlan: [
       { day: "Mon", title: "Spinach flatbread", note: "Uses yogurt and bread" },
       { day: "Tue", title: "Mushroom rice bowl", note: "Uses cooked rice" },
@@ -573,19 +575,52 @@ function expiringItems() {
   return sortedItems().filter((item) => item.days <= 5);
 }
 
-function ecoScore() {
-  // Eco-score is now a rescue ratio based on how many items are expired.
-  // Used items are tracked as: total original items (state.data.items + rescued count)
-  // Expired items are those with days < 0.
-  const expiredCount = sortedItems().filter((item) => item.days < 0).length;
-  const totalTracked = (state.data.items?.length || 0) + (state.data.rescuedItems ?? 0);
-  if (totalTracked <= 0) return 0;
+function quantityToNumber(quantityText) {
+  // Example inputs: "5 units", "2 cans", "1 pack", "1 knob", "750 g"...
+  // We only need a simple multiplier for impact counters.
+  const text = String(quantityText || "").trim();
+  if (!text) return 1;
 
-  const rescuedRatio = Math.max(0, Math.min(1, 1 - expiredCount / totalTracked));
-  // Map ratio to 0-100 eco-score
+  // Grab the first number-like token (supports decimals and comma decimals)
+  const match = text.match(/(\d+(?:[\.,]\d+)?)/);
+  if (!match) return 1;
+
+  const raw = match[1].replace(/,/g, ".");
+  const value = Number.parseFloat(raw);
+  return Number.isFinite(value) && value > 0 ? value : 1;
+}
+
+function ecoScore() {
+  // Eco-score represents how many items were rescued vs how many expired.
+  // Rescued items: state.data.rescuedItems (quantity-weighted)
+  // Expired items: state.data.expiredRemovedCount (quantity-weighted)
+  // If that counter doesn't exist yet, fall back to items still tracked in inventory with days < 0.
+  const rescuedCount = state.data.rescuedItems ?? 0;
+
+  // Quantity-weighted fallback while older states don't have expiredRemovedCount yet.
+  const expiredCount =
+    state.data.expiredRemovedCount ??
+    sortedItems().filter((item) => item.days < 0).reduce((sum, item) => sum + quantityToNumber(item.quantity), 0);
+
+  const total = rescuedCount + expiredCount;
+  if (total <= 0) return "--";
+
+  const rescuedRatio = Math.max(0, Math.min(1, rescuedCount / total));
   return Math.round(rescuedRatio * 100);
 }
 
+
+function computeStreak() {
+  const lastExpired = state.data.lastExpiredDate;
+  if (!lastExpired) return null; // no expiry ever recorded = streak not started
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const last = new Date(lastExpired);
+  last.setHours(0, 0, 0, 0);
+  const diffMs = today - last;
+  const diffDays = Math.floor(diffMs / 86400000);
+  return diffDays; // 0 = expired today (streak broken), >0 = days since last expiry
+}
 
 function itemSubtitle(item) {
   return `${item.place} item, ${item.quantity}, ${item.days === 0 ? "expires today" : `${item.days} day${item.days === 1 ? "" : "s"} left`}`;
@@ -652,23 +687,158 @@ function recommendedRecipes() {
     .map((entry) => entry.recipe);
 }
 
+function renderEcoCharts() {
+  if (!state.data) return;
+  const history = Array.isArray(state.data.ecoScoreHistory) ? state.data.ecoScoreHistory : [];
+
+  function getWeekKey(dateStr) {
+    const d = new Date(dateStr);
+    d.setHours(0, 0, 0, 0);
+    const day = (d.getDay() + 6) % 7;
+    const monday = new Date(d);
+    monday.setDate(d.getDate() - day);
+    return monday.toISOString().slice(0, 10);
+  }
+
+  function getMonthKey(dateStr) {
+    return dateStr.slice(0, 7);
+  }
+
+  function groupAvg(entries, keyFn) {
+    const map = new Map();
+    entries.forEach(function(entry) {
+      const k = keyFn(entry.date);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(entry.score);
+    });
+    return Array.from(map.entries()).map(function(pair) {
+      const scores = pair[1];
+      return { key: pair[0], avg: Math.round(scores.reduce(function(a, b) { return a + b; }, 0) / scores.length) };
+    }).sort(function(a, b) { return a.key.localeCompare(b.key); });
+  }
+
+  function buildSvgChart(container, buckets, labelFn) {
+    if (!container) return;
+    if (!buckets.length) {
+      container.innerHTML = '<p class="empty-state">No eco-score data yet. Scores are recorded daily as you use the app.</p>';
+      return;
+    }
+    const W = 600, H = 210, padL = 36, padR = 12, padT = 24, padB = 44;
+    const chartW = W - padL - padR;
+    const chartH = H - padT - padB;
+    const barGap = 10;
+    const barW = Math.max(10, Math.floor((chartW - barGap * (buckets.length - 1)) / buckets.length));
+    const totalBarsW = barW * buckets.length + barGap * (buckets.length - 1);
+    const startX = padL + (chartW - totalBarsW) / 2;
+    const yLines = [0, 25, 50, 75, 100];
+    let gridLines = "";
+    yLines.forEach(function(v) {
+      const y = padT + chartH - (v / 100) * chartH;
+      gridLines += '<line x1="' + padL + '" x2="' + (W - padR) + '" y1="' + y + '" y2="' + y + '" stroke="#d7ded7" stroke-width="1"/>';
+      gridLines += '<text x="' + (padL - 5) + '" y="' + (y + 4) + '" text-anchor="end" font-size="10" fill="#68746d">' + v + '</text>';
+    });
+    let bars = "";
+    buckets.forEach(function(b, i) {
+      const x = startX + i * (barW + barGap);
+      const bh = Math.max(2, (b.avg / 100) * chartH);
+      const y = padT + chartH - bh;
+      const color = b.avg >= 75 ? "#25a66a" : b.avg >= 50 ? "#f4be36" : "#f05d43";
+      const midX = x + barW / 2;
+      const label = labelFn(b.key);
+      bars += '<rect x="' + x + '" y="' + y + '" width="' + barW + '" height="' + bh + '" rx="3" fill="' + color + '"/>';
+      bars += '<text x="' + midX + '" y="' + (padT + chartH + 16) + '" text-anchor="middle" font-size="10" fill="#68746d">' + label + '</text>';
+      bars += '<text x="' + midX + '" y="' + (y - 5) + '" text-anchor="middle" font-size="10" fill="#141915" font-weight="700">' + b.avg + '</text>';
+    });
+    container.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block">' + gridLines + bars + '</svg>';
+  }
+
+  const weeklyContainer = document.querySelector("#ecoChartWeekly");
+  if (weeklyContainer) {
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - 28);
+    const cutoffStr = cutoff.toISOString().slice(0, 10);
+    const recent = history.filter(function(e) { return e.date >= cutoffStr; });
+    const buckets = groupAvg(recent, getWeekKey);
+    buildSvgChart(weeklyContainer, buckets, function(key) {
+      const d = new Date(key + "T00:00:00");
+      return d.toLocaleString("default", { month: "short" }) + " " + d.getDate();
+    });
+  }
+
+  const monthlyContainer = document.querySelector("#ecoChartMonthly");
+  if (monthlyContainer) {
+    const cutoff = new Date();
+    cutoff.setMonth(cutoff.getMonth() - 6);
+    const cutoffStr = cutoff.toISOString().slice(0, 7);
+    const recent = history.filter(function(e) { return e.date.slice(0, 7) >= cutoffStr; });
+    const buckets = groupAvg(recent, getMonthKey);
+    buildSvgChart(monthlyContainer, buckets, function(key) {
+      const parts = key.split("-");
+      return new Date(+parts[0], +parts[1] - 1, 1).toLocaleString("default", { month: "short" });
+    });
+  }
+}
+
 function renderMetrics() {
   const score = ecoScore();
   document.querySelector("#metricTracked").textContent = state.data.items.length;
   document.querySelector("#metricExpiring").textContent = expiringItems().length;
   const rescuedCount = state.data.rescuedItems ?? 0;
-  document.querySelector("#metricRescued").textContent = rescuedCount;
+  document.querySelector("#impactRescued").textContent = rescuedCount;
 
+  // Impact page counters should match dashboard metrics.
+  const expiredCount = state.data.expiredRemovedCount ?? expiringItems().filter((item) => item.days < 0).length;
+  document.querySelector("#impactSaved").textContent = expiredCount;
 
   document.querySelector("#metricScore").textContent = score;
-  const expiredCount = sortedItems().filter((item) => item.days < 0).length;
-  document.querySelector("#impactSaved").textContent = expiredCount;
   document.querySelector("#impactScore").textContent = score;
-
-  document.querySelector("#impactRescued").textContent = state.data.rescuedItems;
-  document.querySelector("#savedBar").style.width = `${Math.min(100, state.data.savedKg * 9)}%`;
   document.querySelector("#scoreBar").style.width = `${score}%`;
-  document.querySelector("#rescuedBar").style.width = `${Math.min(100, state.data.rescuedItems * 5)}%`;
+
+  // Streak — dashboard tile
+  const streak = computeStreak();
+  const streakValue = streak === null ? "--" : String(streak);
+  const streakLabel = streak === null
+    ? "No expiry yet"
+    : streak === 0
+      ? "Expired today"
+      : streak === 1 ? "day clean" : "days clean";
+
+  const metricStreakEl = document.querySelector("#metricStreak");
+  const metricStreakLabelEl = document.querySelector("#metricStreakLabel");
+  if (metricStreakEl) metricStreakEl.textContent = streakValue;
+  if (metricStreakLabelEl) metricStreakLabelEl.textContent = streakLabel;
+
+  // Streak — impact tile
+  const streakEl = document.querySelector("#impactStreak");
+  const streakLabelEl = document.querySelector("#impactStreakLabel");
+  if (streakEl && streakLabelEl) {
+    if (streak === null) {
+      streakEl.textContent = "--";
+      streakLabelEl.textContent = "No expiry recorded yet";
+    } else if (streak === 0) {
+      streakEl.textContent = "0";
+      streakLabelEl.textContent = "Item expired today — streak reset";
+    } else {
+      streakEl.textContent = streak;
+      streakLabelEl.textContent = streak === 1 ? "day since last expiry" : "days since last expiry";
+    }
+  }
+
+  // Record eco-score snapshot for history charts (at most once per day)
+  if (score !== "--") {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (!Array.isArray(state.data.ecoScoreHistory)) state.data.ecoScoreHistory = [];
+    const last = state.data.ecoScoreHistory[state.data.ecoScoreHistory.length - 1];
+    if (!last || last.date !== todayStr) {
+      state.data.ecoScoreHistory.push({ date: todayStr, score: Number(score) });
+      // Keep at most 200 entries
+      if (state.data.ecoScoreHistory.length > 200) state.data.ecoScoreHistory.splice(0, state.data.ecoScoreHistory.length - 200);
+      saveUserData();
+    }
+  }
+
+  renderEcoCharts();
+
   const phoneScore = document.querySelector("#phoneScore");
   const phoneSummary = document.querySelector("#phoneSummary");
   if (phoneScore) phoneScore.textContent = score;
@@ -677,18 +847,24 @@ function renderMetrics() {
 
 function renderUseFirst() {
   const container = document.querySelector("#useFirstList");
-  const rows = sortedItems().slice(0, 6);
-  container.innerHTML = rows.map((item) => `
-    <article class="list-row">
-      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
-      <div>
-        <strong>${item.name}</strong>
-        <p>${itemSubtitle(item)}</p>
-      </div>
-      <span class="day-count">${item.days}d</span>
-    </article>
-  `).join("");
+  const rows = sortedItems()
+    .filter((item) => item.days >= 0)
+    .slice(0, 6);
+
+  container.innerHTML = rows.length
+    ? rows.map((item) => `
+        <article class="list-row">
+          <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+          <div>
+            <strong>${item.name}</strong>
+            <p>${itemSubtitle(item)}</p>
+          </div>
+          <span class="day-count">${item.days}d</span>
+        </article>
+      `).join("")
+    : `<p class="empty-state">No items currently in the inventory</p>`;
 }
+
 
 function renderAlerts() {
   const container = document.querySelector("#alertList");
@@ -700,11 +876,11 @@ function renderAlerts() {
   }
   
   container.innerHTML = rows.length ? rows.map((item) => `
-    <article class="alert-row">
-      <span class="alert-badge">${item.days}</span>
+    <article class="alert-row ${item.days < 0 ? "is-expired" : ""}">
+      <span class="alert-badge ${item.days < 0 ? "alert-badge-expired" : ""}">${item.days < 0 ? "☠️" : item.days}</span>
       <div>
-        <strong>${item.name} needs a plan</strong>
-        <p>${item.days <= 1 ? "Use today, freeze, or share it." : "Plan it into a recipe before it is forgotten."}</p>
+        <strong>${item.days < 0 ? `${item.name} has expired` : `${item.name} needs a plan`}</strong>
+        <p>${item.days < 0 ? "You were too late to save it" : (item.days <= 1 ? "Use it today or freeze it!" : "Plan it into a recipe before it is forgotten.")}</p>
       </div>
     </article>
   `).join("") : `<p class="empty-state">No urgent expiry alerts.</p>`;
@@ -724,6 +900,39 @@ function renderInventory() {
   const search = state.search.trim().toLowerCase();
   const rows = sortedItems().filter((item) => item.name.toLowerCase().includes(search));
   const storageGroups = ["Pantry", "Freezer", "Counter", "Fridge"];
+
+  const renderActions = (item) => {
+    // Expired items: only allow removing from inventory.
+    if (item.days < 0) {
+      return `
+        <button type="button" data-action="remove-all" data-id="${item.id}">Remove</button>
+      `;
+    }
+
+    // In the freezer: only allow using.
+    if (item.place === "Freezer") {
+      return `
+      <span class="row-actions">
+        <button type="button" data-action="use-one" data-id="${item.id}">Use 1</button>
+        <button type="button" data-action="use-all" data-id="${item.id}">Use all</button>
+      </span>
+      `;
+    }
+
+    // Fresh items (not in freezer + not expired):
+    // Buttons to Use / Freeze / Expire (per 1, and all).
+    return `
+      <span class="row-actions">
+        <button type="button" data-action="use-one" data-id="${item.id}">Use 1</button>
+        <button type="button" data-action="use-all" data-id="${item.id}">Use all</button>
+        <button type="button" data-action="freeze-one" data-id="${item.id}">Freeze 1</button>
+        <button type="button" data-action="freeze-all" data-id="${item.id}">Freeze all</button>
+        <button type="button" data-action="expire-one" data-id="${item.id}">Expire 1</button>
+        <button type="button" data-action="expire-all" data-id="${item.id}">Expire all</button>
+      </span>
+    `;
+  };
+
 
   document.querySelector("#inventoryGrid").innerHTML = storageGroups.map((place) => {
     const items = rows.filter((item) => item.place === place);
@@ -750,7 +959,7 @@ function renderInventory() {
                 <tr>
                   <td>
                     <span class="food-name">
-                      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+                      <span class="color-dot" style="background:${item.days < 0 ? '#222' : item.color}" aria-hidden="true"></span>
                       ${item.name}
                     </span>
                   </td>
@@ -758,8 +967,7 @@ function renderInventory() {
                   <td>${item.days === 0 ? "Today" : `${item.days} day${item.days === 1 ? "" : "s"}`}</td>
                   <td>
                     <span class="row-actions">
-                      <button type="button" data-action="use" data-id="${item.id}">Mark used</button>
-                      <button type="button" data-action="freeze" data-id="${item.id}">Freeze</button>
+                      ${renderActions(item)}
                     </span>
                   </td>
                 </tr>
@@ -775,6 +983,7 @@ function renderInventory() {
     `;
   }).join("");
 }
+
 
 function renderRecipes() {
   const recommendations = recommendedRecipes();
@@ -994,23 +1203,168 @@ function generateMealPlan() {
 
 }
 
-function handleInventoryAction(action, id) {
+function updateQuantityTextFromNumber(templateQuantityText, valueNumber) {
+  // Keep the same “unit style” as the template (e.g., "units", "cans", "pack").
+  // If we can't infer, fall back to "${valueNumber} units".
+  const text = String(templateQuantityText || "").trim();
+  const match = text.match(/\d+(?:[\.,]\d+)?/);
+  const unit = match ? text.replace(match[0], "").trim() : text;
+  if (!unit) {
+    return `${valueNumber} units`;
+  }
+  return `${valueNumber} ${unit}`.replace(/\s+/g, " ").trim();
+}
+
+function splitQuantityItem(item, partNumber) {
+  // Returns { remainingQty, remainingText, processedText }.
+  // partNumber and remaining are based on quantityToNumber(item.quantity).
+  const total = quantityToNumber(item.quantity);
+  const used = Math.max(0, Math.min(total, partNumber));
+  const remaining = total - used;
+
+  return {
+    total,
+    used,
+    remaining,
+    remainingText: remaining > 0 ? updateQuantityTextFromNumber(item.quantity, remaining) : null,
+    usedText: used > 0 ? updateQuantityTextFromNumber(item.quantity, used) : null
+  };
+}
+
+function handleInventoryAction(action, id, qtyOverride) {
   const item = state.data.items.find((entry) => entry.id === id);
   if (!item) return;
-  if (action === "use") {
+
+  const expired = item.days < 0;
+
+  const applyUsePart = (useAll) => {
+    const qtyTotal = quantityToNumber(item.quantity);
+    const usedQty = useAll ? qtyTotal : 1;
+    const split = splitQuantityItem(item, usedQty);
+    if (split.used <= 0) return;
+
+    // Remove current item, then either re-add the remaining portion (if any)
     state.data.items = state.data.items.filter((entry) => entry.id !== id);
-    state.data.savedKg += item.days <= 5 ? 0.4 : 0.2;
-    state.data.rescuedItems += 1;
-    NotificationSystem.notifySuccess(`${item.name} marked as used. Impact updated.`);
-  }
-  if (action === "freeze") {
-    item.place = "Freezer";
-    item.days += 21;
-    NotificationSystem.notifySuccess(`${item.name} moved to freezer and expiry extended.`);
-  }
+
+    if (split.remaining > 0) {
+      state.data.items.push({
+        ...item,
+        id: crypto.randomUUID(),
+        quantity: split.remainingText
+      });
+    }
+
+    // Only count a successful "rescue" if the item was not already expired.
+    if (!expired) {
+      state.data.savedKg += item.days <= 5 ? 0.4 : 0.2;
+      state.data.rescuedItems += split.used;
+      NotificationSystem.notifySuccess(`${item.name} used (${split.used}×). Impact updated.`);
+    } else {
+      NotificationSystem.notifySuccess(`${item.name} discarded (already expired).`);
+    }
+  };
+
+  const applyFreezePart = (freezeAll) => {
+    const qtyTotal = quantityToNumber(item.quantity);
+    const freezeQty = freezeAll ? qtyTotal : 1;
+    const split = splitQuantityItem(item, freezeQty);
+    if (split.used <= 0) return;
+
+    // Remove current item, re-add remaining portion (if any)
+    state.data.items = state.data.items.filter((entry) => entry.id !== id);
+
+    // Frozen processed portion: merge with existing Freezer entry of same name + days, or create new
+    const frozenDays = item.days + 21;
+    const existingFrozen = state.data.items.find(
+      (entry) => entry.place === "Freezer" &&
+        normalizeText(entry.name) === normalizeText(item.name) &&
+        entry.days === frozenDays
+    );
+    if (existingFrozen) {
+      const existingQty = quantityToNumber(existingFrozen.quantity);
+      existingFrozen.quantity = updateQuantityTextFromNumber(existingFrozen.quantity, existingQty + split.used);
+    } else {
+      state.data.items.push({
+        ...item,
+        id: crypto.randomUUID(),
+        place: "Freezer",
+        days: frozenDays,
+        quantity: split.usedText
+      });
+    }
+
+    // Remaining portion stays where it was (original place + original days)
+    if (split.remaining > 0) {
+      state.data.items.push({
+        ...item,
+        id: crypto.randomUUID(),
+        quantity: split.remainingText
+      });
+    }
+
+    NotificationSystem.notifySuccess(`${item.name} moved to freezer (${split.used}×).`);
+  };
+
+  const applyExpirePart = (expireAll) => {
+    const qtyTotal = quantityToNumber(item.quantity);
+    const expireQty = expireAll ? qtyTotal : 1;
+    const split = splitQuantityItem(item, expireQty);
+    if (split.used <= 0) return;
+
+    // Remove current item, re-add remaining portion (if any)
+    state.data.items = state.data.items.filter((entry) => entry.id !== id);
+    if (split.remaining > 0) {
+      state.data.items.push({
+        ...item,
+        id: crypto.randomUUID(),
+        quantity: split.remainingText,
+        // keep remaining portion as-is (it may still be expired already); the action is per-part
+        days: item.days
+      });
+    }
+
+    state.data.expiredRemovedCount = (state.data.expiredRemovedCount ?? 0) + split.used;
+    state.data.lastExpiredDate = new Date().toISOString();
+    NotificationSystem.notifyInfo(`${item.name} marked expired (${split.used}×).`);
+  };
+
+  const applyRemovePart = (removeAll) => {
+    const qtyTotal = quantityToNumber(item.quantity);
+    const removeQty = removeAll ? qtyTotal : 1;
+    const split = splitQuantityItem(item, removeQty);
+    if (split.used <= 0) return;
+
+    // Remove current item, re-add remaining portion (if any)
+    state.data.items = state.data.items.filter((entry) => entry.id !== id);
+    if (split.remaining > 0) {
+      state.data.items.push({
+        ...item,
+        id: crypto.randomUUID(),
+        quantity: split.remainingText,
+        days: item.days
+      });
+    }
+
+    // Keep impact counter consistent with existing “remove” behavior for expired items.
+    state.data.expiredRemovedCount = (state.data.expiredRemovedCount ?? 0) + split.used;
+    NotificationSystem.notifyInfo(`${item.name} removed from the inventory (${split.used}×).`);
+  };
+
+  if (action === "use-one") applyUsePart(false);
+  if (action === "use-all") applyUsePart(true);
+
+  if (action === "freeze-one") applyFreezePart(false);
+  if (action === "freeze-all") applyFreezePart(true);
+  if (action === "expire-one") applyExpirePart(false);
+  if (action === "expire-all") applyExpirePart(true);
+  if (action === "remove-one") applyRemovePart(false);
+  if (action === "remove-all") applyRemovePart(true);
+
   saveUserData();
   renderAll();
 }
+
+
 
 function addShoppingItem(form) {
   const data = new FormData(form);
@@ -1363,7 +1717,11 @@ document.querySelector("#inventorySearch").addEventListener("input", (event) => 
 });
 document.querySelector("#inventoryGrid").addEventListener("click", (event) => {
   const button = event.target.closest("[data-action]");
-  if (button) handleInventoryAction(button.dataset.action, button.dataset.id);
+  if (!button) return;
+
+  // Legacy bulk-action UI removed; actions are now direct (use-one/use-all/etc).
+
+  handleInventoryAction(button.dataset.action, button.dataset.id);
 });
 document.querySelector("#shoppingForm").addEventListener("submit", (event) => {
   event.preventDefault();

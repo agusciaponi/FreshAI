@@ -174,10 +174,10 @@
                   <strong id="metricExpiring">0</strong>
                 </article>
                 <article>
-                  <span>Items rescued</span>
-                  <strong id="metricRescued">0</strong>
+                  <span>No-expiry streak</span>
+                  <strong id="metricStreak">--</strong>
+                  <p class="metric-streak-label" id="metricStreakLabel">days</p>
                 </article>
-
                 <article>
                   <span>Eco-score</span>
                   <strong id="metricScore">0</strong>
@@ -238,7 +238,7 @@
                   </label>
                   <label>
                     Days left
-                    <input type="number" name="days" min="0" max="90" value="4" required />
+<input type="number" name="days" min="-90" max="90" value="4" required />
                   </label>
                   <label>
                     Quantity
@@ -343,22 +343,59 @@
               <div class="impact-grid">
                 <article>
                   <span>Items rescued</span>
-                  <strong id="impactRescued">0</strong>
-                  <div class="bar"><span id="rescuedBar"></span></div>
+                  <div class="impact-value">
+                    <strong id="impactRescued">0</strong>
+                  </div>
                 </article>
                 <article>
                   <span>Items expired</span>
-                  <strong><span id="impactSaved">0</span></strong>
-                  <div class="bar"><span id="savedBar"></span></div>
+                  <div class="impact-value">
+                    <strong id="impactSaved">0</strong>
+                  </div>
                 </article>
 
-                <article>
+
+                <article class="eco-score-tile">
                   <span>Eco-score</span>
-                  <strong id="impactScore">0</strong>
-                  <div class="bar"><span id="scoreBar"></span></div>
+                  <div class="eco-score-row">
+                    <strong id="impactScore">0</strong>
+                    <div class="bar"><span id="scoreBar"></span></div>
+                  </div>
                 </article>
+
+                <article class="streak-tile">
+                  <span>No-expiry streak</span>
+                  <div class="impact-value">
+                    <strong id="impactStreak">--</strong>
+                  </div>
+                  <p class="streak-label" id="impactStreakLabel">No expiry recorded yet</p>
+                </article>
+
               </div>
+
             </section>
+
+            <div class="impact-charts-row">
+              <section class="card full-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Weekly</p>
+                    <h3>Last 4 weeks</h3>
+                  </div>
+                </div>
+                <div class="eco-chart" id="ecoChartWeekly"></div>
+              </section>
+              <section class="card full-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Monthly</p>
+                    <h3>Last 6 months</h3>
+                  </div>
+                </div>
+                <div class="eco-chart" id="ecoChartMonthly"></div>
+              </section>
+            </div>
+
           </section>
 
           <section class="view" id="settingsView" data-view-panel="settings">

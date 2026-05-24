@@ -317,15 +317,25 @@ main {
 }
 
 #impactSaved {
-  font-size: clamp(1.8rem, 3vw, 2.7rem);
+  font-size: clamp(2rem, 3.4vw, 3rem);
   line-height: 1;
   color: var(--ink);
+}
+
+.metric-row strong {
+  font-size: clamp(2rem, 3.4vw, 3rem);
+  line-height: 1;
+  font-weight: 950;
 }
 
 .auth-proof article:nth-child(3),
 .metric-row article:nth-child(4),
 .impact-grid article:nth-child(3) {
   background: #dff1fb;
+}
+
+.impact-grid article:nth-child(4) {
+  background: #e2f6d5;
 }
 
 .auth-proof strong,
@@ -339,14 +349,41 @@ main {
 .auth-proof span,
 .metric-row span,
 .impact-grid span {
-  color: var(--muted);
-  font-size: .82rem;
-  font-weight: 850;
+  color: var(--ink-soft);
+  font-size: 1.02rem;
+  font-weight: 950;
+  align-self: start;
 }
+
+.metric-row article {
+  align-items: center;
+}
+
+.metric-row article {
+  justify-items: start;
+}
+
+.metric-row strong {
+  text-align: left;
+}
+
+.metric-row span {
+  text-align: left;
+}
+
+.metric-row article {
+  align-content: center;
+}
+
+/* .metric-inline-score removed: Eco-score now uses the same tile markup as other dashboard metrics. */
+
+
+
+
 
 
 .auth-card {
-  align-self: start;
+  align-self: srart;
   padding: 18px;
   border: 1px solid var(--ink);
   border-radius: var(--radius);
@@ -799,6 +836,18 @@ input[type="checkbox"] {
   background: #fff4d8;
 }
 
+/* Expired alerts background (match notification-expired grey) */
+.alert-row.is-expired {
+  background: linear-gradient(135deg, #f2f2f2 0%, #e6e6e6 100%);
+}
+
+/* Days left badge (light red) */
+.alert-row:not(.is-expired) .alert-badge {
+  background: var(--tomato);
+}
+
+/* Expired badge skull remains black (see .alert-badge-expired) */
+
 .meal-row,
 .listing-row {
   display: grid;
@@ -859,6 +908,16 @@ input[type="checkbox"] {
   background: var(--tomato);
   color: white;
 }
+
+/* Expired items (days < 0) => skull on black */
+.alert-badge-expired {
+  background: #222;
+  color: #fff;
+} 
+
+
+
+
 
 .grocery-form {
   display: grid;
@@ -926,11 +985,94 @@ table {
 
 th,
 td {
-  padding: 14px 12px;
+  padding: 14px 8px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   word-break: break-word;
 }
+
+/* Inventory layout: make FOOD/QUANTITY/EXPIRES columns tighter and leave space for action buttons */
+.inventory-table {
+  /* Predictable sizing so the Action column has room for a stable 3x2 button arrangement */
+  table-layout: fixed;
+}
+
+/* Food/Quantity/Expires: keep these columns tight + equally spaced */
+.inventory-table th:nth-child(1),
+.inventory-table td:nth-child(1) {
+  width: 22%;
+}
+
+.inventory-table th:nth-child(2),
+.inventory-table td:nth-child(2) {
+  width: 15%;
+}
+
+.inventory-table th:nth-child(3),
+.inventory-table td:nth-child(3) {
+  width: 18%;
+}
+
+/* Action column: more space for 2-column button grid */
+.inventory-table th:nth-child(4),
+.inventory-table td:nth-child(4) {
+  width: 45%;
+}
+
+
+.inventory-table th:nth-child(1),
+.inventory-table td:nth-child(1),
+.inventory-table th:nth-child(2),
+.inventory-table td:nth-child(2),
+.inventory-table th:nth-child(3),
+.inventory-table td:nth-child(3) {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.inventory-table td:nth-child(4) {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+/* Action buttons: 2-column grid so buttons have enough room for text */
+.inventory-table .row-actions {
+  display: grid !important;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  justify-items: stretch;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.inventory-table .row-actions button {
+  min-height: 36px;
+  min-width: 0;
+  padding: 8px 6px;
+  width: 100%;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: .78rem;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.inventory-table td:nth-child(4),
+.inventory-table th:nth-child(4) {
+  white-space: normal;
+}
+
+
+/* Keep the header row readable on narrow screens */
+@media (max-width: 880px) {
+  .inventory-table .row-actions {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 
 th {
   background: var(--ink);
@@ -958,9 +1100,10 @@ tbody tr:hover {
 
 .row-actions button {
   min-height: 34px;
-  padding: 7px 9px;
+  padding: 7px 6px;
   font-size: .78rem;
 }
+
 
 .search-input {
   max-width: 280px;
@@ -1067,14 +1210,67 @@ tbody tr:hover {
 
 .impact-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* 2 numeric tiles + eco-score + streak */
+  grid-template-columns: 1fr 1fr 1.15fr 1fr;
   gap: 14px;
 }
 
 .impact-grid article {
-  min-height: 230px;
+  /* Shorter tiles vertically on the Impact page */
+  min-height: 190px;
   align-content: space-between;
 }
+
+.streak-tile {
+  display: grid;
+  gap: 4px;
+}
+
+.streak-tile .impact-value strong {
+  font-size: clamp(2rem, 3.4vw, 3rem);
+  line-height: 1;
+}
+
+.streak-label {
+  color: var(--muted);
+  font-size: .84rem;
+  line-height: 1.35;
+}
+
+.impact-value {
+  /* keep numeric tiles tight so we can free vertical space */
+  display: flex;
+  align-items: center;
+}
+
+.eco-score-tile {
+  /* give the eco tile a dedicated row for number + bar */
+  display: grid;
+}
+
+.eco-score-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.eco-score-row strong {
+  flex: 0 0 auto;
+}
+
+.eco-score-row .bar {
+  flex: 1 1 auto;
+  height: 14px;
+  margin-top: 0;
+}
+
+
+
+/* Eco-score alignment is handled by .eco-score-tile / .eco-score-row */
+
+
+
+
 
 .bar {
   height: 14px;
@@ -1088,8 +1284,11 @@ tbody tr:hover {
   width: 40%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, var(--green), var(--lime), var(--amber));
+  /* Invert gradient direction (left-to-right) */
+  background: linear-gradient(90deg, var(--amber), var(--lime), var(--green));
 }
+
+
 
 .settings-card {
   max-width: 1060px;
@@ -1436,4 +1635,31 @@ tbody tr:hover {
     border-width: 8px;
     border-radius: 28px;
   }
+}
+
+/* ── Eco-score history charts ── */
+.impact-charts-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.eco-chart {
+  min-height: 120px;
+}
+
+@media (max-width: 880px) {
+  .impact-charts-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ── Dashboard streak label ── */
+.metric-streak-label {
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 750;
+  margin: 0;
+  line-height: 1.3;
 }
