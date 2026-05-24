@@ -237,12 +237,17 @@
                     </select>
                   </label>
                   <label>
-                    Days left
-<input type="number" name="days" min="-90" max="90" value="4" required />
-                  </label>
-                  <label>
                     Quantity
                     <input type="text" name="quantity" placeholder="1 pack" required />
+                  </label>
+                  <label>
+                    Expiry date
+                    <div class="dp-wrapper" id="datePickerWrapper">
+                      <button type="button" class="dp-trigger" id="datePickerTrigger">Pick a date</button>
+                      <input type="hidden" name="expiryDate" id="expiryDateInput" />
+                      <div class="dp-popup is-hidden" id="datePickerPopup"></div>
+                      <p class="days-remaining-hint" id="daysRemainingHint"></p>
+                    </div>
                   </label>
                   <button class="primary-button" type="submit">Add item</button>
                 </form>
