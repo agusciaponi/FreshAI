@@ -33,6 +33,172 @@ const SMART_EXPIRY_RULES = [
   { days: 14, keywords: ["eggs", "huevos"] }
 ];
 
+function localDateStr(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+class CustomDatePicker {
+  constructor({ triggerId, popupId, inputId, hintId }) {
+    this.trigger  = document.querySelector(`#${triggerId}`);
+    this.popup    = document.querySelector(`#${popupId}`);
+    this.input    = document.querySelector(`#${inputId}`);
+    this.hint     = document.querySelector(`#${hintId}`);
+    this.selected = null;
+    const now = new Date();
+    this.viewYear  = now.getFullYear();
+    this.viewMonth = now.getMonth();
+    this._bindGlobal();
+    this.render();
+  }
+
+  _bindGlobal() {
+    this.trigger.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this._toggle();
+    });
+  
+    this.popup.addEventListener("click", (e) => {
+      const day = e.target.closest(".dp-day");
+      if (day) { this.setDate(day.dataset.date); this._close(); return; }
+      if (e.target.closest('[data-dp="prev"]')) {
+        this.viewMonth--;
+        if (this.viewMonth < 0) { this.viewMonth = 11; this.viewYear--; }
+        setTimeout(() => this.render(), 0); // Safe deferred render
+        return;
+      }
+      if (e.target.closest('[data-dp="next"]')) {
+        this.viewMonth++;
+        if (this.viewMonth > 11) { this.viewMonth = 0; this.viewYear++; }
+        setTimeout(() => this.render(), 0); // Safe deferred render
+      }
+    });
+
+    // FIXED: Listen to separated Month and Year dropdown changes
+    this.popup.addEventListener("change", (e) => {
+      const monthSelect = e.target.closest('[data-dp="month-select"]');
+      if (monthSelect) {
+        this.viewMonth = parseInt(monthSelect.value, 10);
+        setTimeout(() => this.render(), 0); // Defer to process click cycle cleanly
+        return;
+      }
+
+      const yearSelect = e.target.closest('[data-dp="year-select"]');
+      if (yearSelect) {
+        this.viewYear = parseInt(yearSelect.value, 10);
+        setTimeout(() => this.render(), 0); // Defer to process click cycle cleanly
+      }
+    });
+  
+    document.addEventListener("click", (e) => {
+      const path = e.composedPath ? e.composedPath() : [];
+      if (path.includes(this.popup) || e.target === this.trigger) return;
+      this._close();
+    });
+  }
+
+  _toggle() { this.popup.classList.contains("is-hidden") ? this._open() : this._close(); }
+
+  _open() {
+    this.render();
+    this.popup.classList.remove("is-hidden");
+    // Decide direction
+    const rect = this.trigger.getBoundingClientRect();
+    const below = window.innerHeight - rect.bottom;
+    if (below < 290) {
+      this.popup.classList.add("opens-up");
+      this.popup.classList.remove("opens-down");
+    } else {
+      this.popup.classList.add("opens-down");
+      this.popup.classList.remove("opens-up");
+    }
+  }
+
+  _close() { this.popup.classList.add("is-hidden"); }
+
+  setDate(dateStr, silent = false) {
+    this.selected = dateStr;
+    this.input.value = dateStr;
+    const d = new Date(dateStr + "T00:00:00");
+    this.trigger.textContent = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    this.viewYear  = d.getFullYear();
+    this.viewMonth = d.getMonth();
+    if (!silent) this._updateHint();
+    this.render();
+  }
+
+  reset(daysFromNow = 0) {
+    const d = new Date();
+    d.setDate(d.getDate() + daysFromNow);
+    this.setDate(localDateStr(d), true);
+    this._updateHint();
+  }
+
+  getDays() {
+    if (!this.selected) return null;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const exp   = new Date(this.selected + "T00:00:00");
+    return Math.round((exp - today) / 86400000);
+  }
+
+  _updateHint() {
+    if (!this.hint) return;
+    const days = this.getDays();
+    if (days === null) { this.hint.textContent = ""; return; }
+    this.hint.className = "days-remaining-hint" +
+      (days <= 0 ? " is-urgent" : days <= 3 ? " is-warning" : "");
+    if (days === 0)      this.hint.textContent = "Expires today";
+    else if (days < 0)  this.hint.textContent = `Expired ${Math.abs(days)} day${Math.abs(days) === 1 ? "" : "s"} ago`;
+    else                this.hint.textContent = `${days} day${days === 1 ? "" : "s"} left`;
+  }
+
+  render() {
+    const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const DAYS   = ["Mo","Tu","We","Th","Fr","Sa","Su"];
+    const today  = new Date(); today.setHours(0,0,0,0);
+    const todayStr = localDateStr(today);
+    const first  = new Date(this.viewYear, this.viewMonth, 1);
+    const last   = new Date(this.viewYear, this.viewMonth + 1, 0);
+    let startDow = first.getDay();
+    startDow = startDow === 0 ? 6 : startDow - 1;
+  
+    let cells = Array(startDow).fill(`<span></span>`).join("");
+    for (let d = 1; d <= last.getDate(); d++) {
+      const ds = `${this.viewYear}-${String(this.viewMonth+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+      const cls = ["dp-day", ds === todayStr ? "is-today" : "", ds === this.selected ? "is-selected" : "", ds < todayStr ? "is-past" : ""].join(" ");
+      cells += `<button type="button" class="${cls}" data-date="${ds}">${d}</button>`;
+    }
+  
+    // FIXED: Build isolated Month Options
+    const monthOptions = MONTHS.map((month, index) => {
+      const isSelected = index === this.viewMonth ? 'selected' : '';
+      return `<option value="${index}" ${isSelected}>${month}</option>`;
+    }).join("");
+
+    // FIXED: Build isolated Year Options (Rolling timeline: -5 to +5 years)
+    const currentYear = new Date().getFullYear();
+    const yearOptions = [];
+    for (let y = currentYear - 5; y <= currentYear + 5; y++) {
+      const isSelected = y === this.viewYear ? 'selected' : '';
+      yearOptions.push(`<option value="${y}" ${isSelected}>${y}</option>`);
+    }
+
+    this.popup.innerHTML = `
+      <div class="dp-header">
+        <button type="button" class="dp-nav" data-dp="prev">‹</button>
+        <div class="dp-selectors" style="display: flex; gap: 4px;">
+          <select class="dp-month-select" data-dp="month-select">
+            ${monthOptions}
+          </select>
+          <select class="dp-month-select" data-dp="year-select">
+            ${yearOptions.join("")}
+          </select>
+        </div>
+        <button type="button" class="dp-nav" data-dp="next">›</button>
+      </div>
+      <div class="dp-grid-header">${DAYS.map(d => `<span>${d}</span>`).join("")}</div>
+      <div class="dp-grid">${cells}</div>`;
+  }
+}
 function normalizeExpiryText(value) {
   return String(value || "")
     .normalize("NFD")
@@ -1079,11 +1245,13 @@ function setView(view) {
   });
 }
 
+
+
 function addGrocery(form) {
   const data = new FormData(form);
   const name = data.get("name").trim();
-  const days = Number(data.get("days"));
-  if (!name || Number.isNaN(days)) return;
+  const days = datePicker.getDays();
+  if (!name || days === null) return;
   state.data.items.push({
     id: crypto.randomUUID(),
     name,
@@ -1093,10 +1261,9 @@ function addGrocery(form) {
     color: days <= 2 ? "#ee6d58" : "#1f8a5b"
   });
   form.reset();
-  form.elements.days.value = 4;
+  datePicker.reset(0);
   saveUserData();
   renderAll();
-  // showToast(`${name} added to inventory.`);
   NotificationSystem.notifySuccess(`${name} added to inventory.`);
 }
 
@@ -1739,6 +1906,16 @@ settingsForm.addEventListener("submit", (event) => {
   renderAll();
   showToast("Preferences saved. Recommendations updated.");
 });
+
+
+const datePicker = new CustomDatePicker({
+  triggerId: "datePickerTrigger",
+  popupId:   "datePickerPopup",
+  inputId:   "expiryDateInput",
+  hintId:    "daysRemainingHint"
+});
+
+datePicker.reset(0);
 
 loadUsers();
 const sessionEmail = localStorage.getItem(SESSION_KEY);
