@@ -17,6 +17,12 @@ const DEFAULT_PREFERENCES = {
   cuisine: [],
   restriction: []
 };
+const STORAGE_PLACES = ["Fridge", "Pantry", "Counter", "Freezer"];
+const SHOPPING_CATEGORIES = ["Produce", "Dairy", "Pantry", "Protein", "Frozen", "Other"];
+const SHOPPING_STATUSES = ["need", "have", "bought"];
+const DEFAULT_ITEM_COLOR = "#1f8a5b";
+const URGENT_ITEM_COLOR = "#ee6d58";
+const RECIPE_RECOMMENDATION_LIMIT = 10;
 
 const defaultItems = [];
 
@@ -206,6 +212,154 @@ function normalizeExpiryText(value) {
     .toLowerCase();
 }
 
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    "\"": "&quot;",
+    "'": "&#39;"
+  }[char]));
+}
+
+function safeColor(value, fallback = DEFAULT_ITEM_COLOR) {
+  const color = String(value || "").trim();
+  return /^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(color) ? color : fallback;
+}
+
+function normalizeStoragePlace(place) {
+  return STORAGE_PLACES.includes(place) ? place : "Fridge";
+}
+
+function normalizeShoppingCategory(category) {
+  return SHOPPING_CATEGORIES.includes(category) ? category : "Other";
+}
+
+function normalizeShoppingStatus(status) {
+  return SHOPPING_STATUSES.includes(status) ? status : "need";
+}
+
+function normalizeQuantityText(value, fallback = "1 item") {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!text || !isValidQuantityText(text)) return fallback;
+  return text;
+}
+
+function isValidQuantityText(value) {
+  const text = String(value ?? "").trim();
+  if (!text) return false;
+  if (/(^|[^\w])-+\d/.test(text)) return false;
+  const numericTokens = text.match(/\d+(?:[\.,]\d+)?/g) || [];
+  return numericTokens.every((token) => {
+    const number = Number.parseFloat(token.replace(",", "."));
+    return Number.isFinite(number) && number > 0;
+  });
+}
+
+function formatQuantityNumber(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "1";
+  return Number.parseFloat(number.toFixed(2)).toString();
+}
+
+const INVARIABLE_QUANTITY_UNITS = new Set(["g", "kg", "mg", "ml", "l", "oz", "lb", "lbs", "tsp", "tbsp"]);
+const QUANTITY_UNIT_PLURALS = {
+  bag: "bags",
+  ball: "balls",
+  bottle: "bottles",
+  box: "boxes",
+  bunch: "bunches",
+  can: "cans",
+  carton: "cartons",
+  clove: "cloves",
+  container: "containers",
+  cup: "cups",
+  head: "heads",
+  jar: "jars",
+  knob: "knobs",
+  loaf: "loaves",
+  pack: "packs",
+  piece: "pieces",
+  slice: "slices",
+  unit: "units"
+};
+const QUANTITY_UNIT_SINGULARS = Object.fromEntries(
+  Object.entries(QUANTITY_UNIT_PLURALS).map(([singular, plural]) => [plural, singular])
+);
+
+function applyUnitCase(source, value) {
+  if (source === source.toUpperCase()) return value.toUpperCase();
+  if (source[0] === source[0]?.toUpperCase()) return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
+  return value;
+}
+
+function singularizeQuantityUnit(unit) {
+  const lower = unit.toLowerCase();
+  if (INVARIABLE_QUANTITY_UNITS.has(lower)) return lower;
+  if (QUANTITY_UNIT_SINGULARS[lower]) return QUANTITY_UNIT_SINGULARS[lower];
+  if (lower.endsWith("ies")) return `${lower.slice(0, -3)}y`;
+  if (lower.endsWith("ves")) return `${lower.slice(0, -3)}f`;
+  if (/(ches|shes|xes|zes|sses)$/.test(lower)) return lower.slice(0, -2);
+  if (lower.endsWith("oes")) return lower.slice(0, -2);
+  if (lower.endsWith("s") && !lower.endsWith("ss")) return lower.slice(0, -1);
+  return lower;
+}
+
+function pluralizeQuantityUnit(unit) {
+  const lower = unit.toLowerCase();
+  if (INVARIABLE_QUANTITY_UNITS.has(lower)) return lower;
+  if (QUANTITY_UNIT_PLURALS[lower]) return QUANTITY_UNIT_PLURALS[lower];
+  if (/[^aeiou]y$/.test(lower)) return `${lower.slice(0, -1)}ies`;
+  if (/(ch|sh|x|z|s)$/.test(lower)) return `${lower}es`;
+  return `${lower}s`;
+}
+
+function formatQuantityUnitForValue(unitText, valueNumber) {
+  const match = String(unitText || "").trim().match(/^([A-Za-z]+)(.*)$/);
+  if (!match) return String(unitText || "").trim();
+  const unit = Number(valueNumber) === 1
+    ? singularizeQuantityUnit(match[1])
+    : pluralizeQuantityUnit(match[1]);
+  return `${applyUnitCase(match[1], unit)}${match[2]}`;
+}
+
+function normalizeDays(value, fallback = 7) {
+  const days = Number(value);
+  return Number.isFinite(days) ? Math.trunc(days) : fallback;
+}
+
+function formatDaysLabel(days) {
+  const normalizedDays = normalizeDays(days, 0);
+  if (normalizedDays === 0) return "Today";
+  if (normalizedDays < 0) {
+    const absDays = Math.abs(normalizedDays);
+    return `Expired ${absDays} day${absDays === 1 ? "" : "s"} ago`;
+  }
+  return `${normalizedDays} day${normalizedDays === 1 ? "" : "s"}`;
+}
+
+function formatDayBadge(days) {
+  const normalizedDays = normalizeDays(days, 0);
+  if (normalizedDays === 0) return "Today";
+  if (normalizedDays < 0) return "Expired";
+  return `${normalizedDays}d`;
+}
+
+function formatExpiryPhrase(days) {
+  const normalizedDays = normalizeDays(days, 0);
+  if (normalizedDays === 0) return "expires today";
+  if (normalizedDays < 0) {
+    const absDays = Math.abs(normalizedDays);
+    return `expired ${absDays} day${absDays === 1 ? "" : "s"} ago`;
+  }
+  return `${normalizedDays} day${normalizedDays === 1 ? "" : "s"} left`;
+}
+
+function nonNegativeNumber(value, fallback = 0) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : fallback;
+}
+
 function getSmartExpiryDays(productName) {
   const normalizedName = normalizeExpiryText(productName);
   let bestMatch = 7;
@@ -218,97 +372,184 @@ function getSmartExpiryDays(productName) {
   return bestMatch;
 }
 
+function recipe(title, body, cuisine, diet, restrictions, ingredients, tags) {
+  return { title, body, cuisine, diet, restrictions, ingredients, tags };
+}
+
 const recipeNlgSeedCatalog = [
-  {
-    title: "Spinach yogurt flatbread",
-    body: "Uses spinach, Greek yogurt, and bread before they expire.",
-    cuisine: "mediterranean",
-    diet: ["vegetarian", "quick", "low-cost"],
-    restrictions: ["nut-free"],
-    ingredients: ["spinach", "greek yogurt", "bread"],
-    tags: ["18 min", "Vegetarian", "Mediterranean"]
-  },
-  {
-    title: "Ginger mushroom rice bowl",
-    body: "Turns cooked rice and mushrooms into a fast Asian-style dinner.",
-    cuisine: "asian",
-    diet: ["vegan", "vegetarian", "quick", "low-cost"],
-    restrictions: ["dairy-free", "nut-free"],
-    ingredients: ["cooked rice", "mushrooms", "carrots"],
-    tags: ["14 min", "Vegan", "Asian"]
-  },
-  {
-    title: "Tomato chickpea stew",
-    body: "A pantry-first meal with enough portions for tomorrow.",
-    cuisine: "mediterranean",
-    diet: ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"],
-    restrictions: ["dairy-free", "nut-free"],
-    ingredients: ["tomatoes", "chickpeas", "carrots"],
-    tags: ["25 min", "Vegan", "High protein"]
-  },
-  {
-    title: "Mediterranean egg skillet",
-    body: "Uses eggs, tomatoes, and pantry pasta sauce for a filling meal.",
-    cuisine: "mediterranean",
-    diet: ["vegetarian", "high-protein", "quick"],
-    restrictions: ["nut-free"],
-    ingredients: ["eggs", "tomatoes"],
-    tags: ["16 min", "Vegetarian", "High protein"]
-  },
-  {
-    title: "Peanut-free basil noodle bowl",
-    body: "A quick Asian-inspired noodle bowl using basil and carrots.",
-    cuisine: "asian",
-    diet: ["vegan", "vegetarian", "quick", "low-cost"],
-    restrictions: ["dairy-free", "nut-free"],
-    ingredients: ["basil", "carrots", "pasta"],
-    tags: ["20 min", "Vegan", "Nut-free"]
-  },
-  {
-    title: "Italian tomato pasta rescue",
-    body: "Uses pasta, tomatoes, and basil for a simple low-waste dinner.",
-    cuisine: "italian",
-    diet: ["vegan", "vegetarian", "low-cost"],
-    restrictions: ["dairy-free", "nut-free"],
-    ingredients: ["pasta", "tomatoes", "basil"],
-    tags: ["22 min", "Vegan", "Italian"]
-  },
-  {
-    title: "Mexican rice and egg bowl",
-    body: "Combines cooked rice, eggs, and vegetables into a high-protein bowl.",
-    cuisine: "mexican",
-    diet: ["vegetarian", "high-protein", "gluten-free", "quick"],
-    restrictions: ["nut-free"],
-    ingredients: ["cooked rice", "eggs", "tomatoes"],
-    tags: ["18 min", "Vegetarian", "Mexican"]
-  },
-  {
-    title: "Indian lentil carrot dal",
-    body: "Uses lentils and carrots in a freezer-friendly vegan dal.",
-    cuisine: "indian",
-    diet: ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"],
-    restrictions: ["dairy-free", "nut-free"],
-    ingredients: ["lentils", "carrots"],
-    tags: ["30 min", "Vegan", "Indian"]
-  },
-  {
-    title: "American freezer breakfast bake",
-    body: "Uses eggs, milk, and bread for a batch breakfast.",
-    cuisine: "american",
-    diet: ["vegetarian", "high-protein"],
-    restrictions: ["nut-free"],
-    ingredients: ["eggs", "milk", "bread"],
-    tags: ["35 min", "Vegetarian", "Batch cook"]
-  },
-  {
-    title: "Gluten-free carrot basil soup",
-    body: "A simple soup for carrots and basil with no dairy or gluten.",
-    cuisine: "mediterranean",
-    diet: ["vegan", "vegetarian", "gluten-free", "low-cost"],
-    restrictions: ["dairy-free", "nut-free"],
-    ingredients: ["carrots", "basil"],
-    tags: ["28 min", "Vegan", "Gluten-free"]
-  }
+  recipe("Spinach yogurt flatbread", "Uses spinach, Greek yogurt, and bread before they expire.", "mediterranean", ["vegetarian", "quick", "low-cost"], ["nut-free"], ["spinach", "greek yogurt", "bread"], ["18 min", "Vegetarian", "Mediterranean", "Quick"]),
+  recipe("Tomato chickpea stew", "A pantry-first meal with enough portions for tomorrow.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["tomatoes", "chickpeas", "carrots"], ["25 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Mediterranean egg skillet", "Uses eggs, tomatoes, and pantry sauce for a filling meal.", "mediterranean", ["vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["eggs", "tomatoes", "spinach"], ["16 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Gluten-free carrot basil soup", "A simple soup for carrots and basil with no dairy or gluten.", "mediterranean", ["vegan", "vegetarian", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["carrots", "basil", "onion"], ["28 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Lentil cucumber salad", "A cold lentil salad for cucumbers, tomatoes, and herbs.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "cucumber", "tomatoes", "parsley"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("White bean tomato skillet", "Turns white beans and tomatoes into a fast saucy skillet.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "tomatoes", "garlic", "spinach"], ["18 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Rice stuffed peppers", "Uses peppers, cooked rice, and beans in a freezer-friendly bake.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["peppers", "cooked rice", "black beans", "tomatoes"], ["40 min", "Vegan", "Batch cook", "Gluten-free"]),
+  recipe("Chickpea spinach soup", "A broth-based soup for chickpeas, spinach, and carrots.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "spinach", "carrots", "onion"], ["30 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Eggplant tomato bake", "Layers eggplant, tomatoes, and herbs into a light dinner.", "mediterranean", ["vegan", "vegetarian", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["eggplant", "tomatoes", "garlic", "basil"], ["35 min", "Vegan", "Gluten-free", "Mediterranean"]),
+  recipe("Olive herb potato tray", "A sheet-pan meal for potatoes, onions, olives, and herbs.", "mediterranean", ["vegan", "vegetarian", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["potatoes", "onion", "olives", "parsley"], ["38 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Greek yogurt cucumber bowl", "A quick vegetarian bowl with yogurt, cucumber, chickpeas, and herbs.", "mediterranean", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["nut-free"], ["greek yogurt", "cucumber", "chickpeas", "tomatoes"], ["12 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Tuna white bean salad", "Uses canned tuna, white beans, and tomatoes for a protein-heavy lunch.", "mediterranean", ["high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["tuna", "white beans", "tomatoes", "cucumber"], ["10 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Chicken lemon rice soup", "A light soup for chicken, rice, carrots, and lemon.", "mediterranean", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chicken", "rice", "carrots", "lemon"], ["32 min", "High protein", "Gluten-free", "Mediterranean"]),
+  recipe("Salmon tomato tray bake", "Pairs salmon with tomatoes, potatoes, and herbs on one tray.", "mediterranean", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["salmon", "tomatoes", "potatoes", "parsley"], ["30 min", "High protein", "Gluten-free", "Fish"]),
+  recipe("Hummus carrot plate", "A no-cook plate for hummus, carrots, cucumber, and olives.", "mediterranean", ["vegan", "vegetarian", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["hummus", "carrots", "cucumber", "olives"], ["8 min", "Vegan", "Quick", "Gluten-free"]),
+
+  recipe("Ginger mushroom rice bowl", "Turns cooked rice and mushrooms into a fast Asian-style dinner.", "asian", ["vegan", "vegetarian", "quick", "low-cost"], ["dairy-free", "nut-free"], ["cooked rice", "mushrooms", "carrots", "ginger"], ["14 min", "Vegan", "Asian", "Quick"]),
+  recipe("Tofu broccoli stir fry", "A quick stir fry using tofu, broccoli, carrots, and rice.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "broccoli", "carrots", "rice"], ["18 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Peanut-free basil noodle bowl", "A quick Asian-inspired noodle bowl using basil and carrots.", "asian", ["vegan", "vegetarian", "quick", "low-cost"], ["dairy-free", "nut-free"], ["basil", "carrots", "noodles", "cucumber"], ["20 min", "Vegan", "Nut-free", "Quick"]),
+  recipe("Egg fried rice", "Uses cooked rice, eggs, peas, and carrots for a fast skillet meal.", "asian", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["cooked rice", "eggs", "peas", "carrots"], ["12 min", "Vegetarian", "Quick", "Gluten-free"]),
+  recipe("Miso tofu vegetable soup", "A light soup with tofu, mushrooms, spinach, and miso broth.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "mushrooms", "spinach", "miso"], ["16 min", "Vegan", "High protein", "Quick"]),
+  recipe("Teriyaki salmon rice bowl", "A salmon and rice bowl with cucumber and carrots.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["salmon", "rice", "cucumber", "carrots"], ["20 min", "High protein", "Gluten-free", "Asian"]),
+  recipe("Cabbage tofu skillet", "Cabbage, tofu, ginger, and rice make a low-cost vegan dinner.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["cabbage", "tofu", "ginger", "rice"], ["18 min", "Vegan", "Low cost", "High protein"]),
+  recipe("Kimchi egg rice", "Uses rice, eggs, kimchi, and scallions for a fast high-protein bowl.", "asian", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["cooked rice", "eggs", "kimchi", "scallions"], ["12 min", "Vegetarian", "Quick", "High protein"]),
+  recipe("Thai chickpea coconut soup", "A coconut curry soup for chickpeas, carrots, and spinach.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "coconut milk", "carrots", "spinach"], ["28 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Edamame cucumber rice bowl", "A chilled rice bowl with edamame, cucumber, carrots, and ginger.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["edamame", "cucumber", "rice", "carrots"], ["15 min", "Vegan", "Quick", "High protein"]),
+  recipe("Chicken ginger lettuce cups", "Chicken, carrots, and rice tucked into crisp lettuce cups.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chicken", "lettuce", "carrots", "rice"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Sesame-free soba vegetable bowl", "A nut-free noodle bowl with mushrooms, carrots, and greens.", "asian", ["vegan", "vegetarian", "quick", "low-cost"], ["dairy-free", "nut-free"], ["soba noodles", "mushrooms", "carrots", "spinach"], ["22 min", "Vegan", "Nut-free", "Asian"]),
+  recipe("Pineapple tofu rice", "A sweet-savory rice skillet for tofu, pineapple, peas, and peppers.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "pineapple", "rice", "peas"], ["18 min", "Vegan", "High protein", "Quick"]),
+  recipe("Beef broccoli rice", "A fast high-protein bowl with beef, broccoli, and rice.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["beef", "broccoli", "rice", "ginger"], ["20 min", "High protein", "Gluten-free", "Asian"]),
+
+  recipe("Italian tomato pasta rescue", "Uses pasta, tomatoes, and basil for a simple low-waste dinner.", "italian", ["vegan", "vegetarian", "low-cost"], ["dairy-free", "nut-free"], ["pasta", "tomatoes", "basil", "garlic"], ["22 min", "Vegan", "Italian", "Low cost"]),
+  recipe("White bean minestrone", "A vegetable soup with beans, carrots, tomatoes, and pasta.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "carrots", "tomatoes", "pasta"], ["35 min", "Vegan", "High protein", "Italian"]),
+  recipe("Mushroom risotto", "Uses rice, mushrooms, onions, and parmesan for a creamy vegetarian meal.", "italian", ["vegetarian", "gluten-free"], ["nut-free"], ["rice", "mushrooms", "onion", "parmesan"], ["32 min", "Vegetarian", "Gluten-free", "Italian"]),
+  recipe("Eggplant lentil ragu", "A hearty vegan ragu with eggplant, lentils, and tomatoes.", "italian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["eggplant", "lentils", "tomatoes", "basil"], ["35 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Zucchini tomato frittata", "A quick egg bake for zucchini, tomatoes, and herbs.", "italian", ["vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["eggs", "zucchini", "tomatoes", "basil"], ["18 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Chickpea basil pasta", "Pasta with chickpeas, tomato, and basil for a low-cost dinner.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["pasta", "chickpeas", "tomatoes", "basil"], ["24 min", "Vegan", "High protein", "Italian"]),
+  recipe("Tuna tomato pasta", "Uses tuna, pasta, tomatoes, and olives for a pantry-heavy meal.", "italian", ["high-protein", "low-cost", "quick"], ["dairy-free", "nut-free"], ["tuna", "pasta", "tomatoes", "olives"], ["18 min", "High protein", "Quick", "Italian"]),
+  recipe("Chicken tomato orzo", "Chicken, orzo, tomatoes, and spinach in one skillet.", "italian", ["high-protein"], ["dairy-free", "nut-free"], ["chicken", "orzo", "tomatoes", "spinach"], ["28 min", "High protein", "Italian", "One pan"]),
+  recipe("Polenta tomato beans", "Soft polenta topped with tomato beans and greens.", "italian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["polenta", "white beans", "tomatoes", "spinach"], ["25 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Tomato mozzarella salad", "A no-cook salad using tomatoes, mozzarella, basil, and chickpeas.", "italian", ["vegetarian", "high-protein", "gluten-free", "quick"], ["nut-free"], ["tomatoes", "mozzarella", "basil", "chickpeas"], ["10 min", "Vegetarian", "Quick", "Gluten-free"]),
+  recipe("Spinach ricotta bake", "A vegetarian bake for spinach, ricotta, eggs, and tomato sauce.", "italian", ["vegetarian", "high-protein", "gluten-free"], ["nut-free"], ["spinach", "ricotta", "eggs", "tomatoes"], ["30 min", "Vegetarian", "High protein", "Italian"]),
+  recipe("Pasta e ceci", "A classic pasta and chickpea pot with tomato and rosemary.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["pasta", "chickpeas", "tomatoes", "rosemary"], ["28 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Sausage pepper rice", "Italian sausage, peppers, tomatoes, and rice in one skillet.", "italian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["sausage", "peppers", "tomatoes", "rice"], ["26 min", "High protein", "Gluten-free", "Italian"]),
+
+  recipe("Mexican rice and egg bowl", "Combines cooked rice, eggs, and vegetables into a high-protein bowl.", "mexican", ["vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["cooked rice", "eggs", "tomatoes", "black beans"], ["18 min", "Vegetarian", "Mexican", "High protein"]),
+  recipe("Black bean sweet potato tacos", "Corn tortillas filled with black beans, sweet potato, and salsa.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["black beans", "sweet potato", "corn tortillas", "salsa"], ["30 min", "Vegan", "Gluten-free", "Mexican"]),
+  recipe("Chickpea salsa bowl", "A no-fuss bowl with chickpeas, rice, salsa, corn, and avocado.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chickpeas", "rice", "salsa", "corn"], ["12 min", "Vegan", "Quick", "High protein"]),
+  recipe("Lentil taco skillet", "A vegan taco filling using lentils, tomatoes, corn, and spices.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "tomatoes", "corn", "peppers"], ["25 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Chicken fajita rice", "Chicken, peppers, onions, and rice cooked as a fast bowl.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chicken", "peppers", "onion", "rice"], ["22 min", "High protein", "Quick", "Gluten-free"]),
+  recipe("Fish taco salad", "A gluten-free taco salad with fish, cabbage, corn, and salsa.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["fish", "cabbage", "corn", "salsa"], ["20 min", "High protein", "Gluten-free", "Mexican"]),
+  recipe("Breakfast bean scramble", "Eggs, black beans, tomatoes, and peppers for a quick breakfast.", "mexican", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "black beans", "tomatoes", "peppers"], ["15 min", "Vegetarian", "Quick", "High protein"]),
+  recipe("Tomato tortilla soup", "A brothy soup for tomatoes, beans, corn tortillas, and avocado.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["tomatoes", "black beans", "corn tortillas", "avocado"], ["28 min", "Vegan", "Gluten-free", "Mexican"]),
+  recipe("Avocado bean salad", "A cold salad with beans, avocado, tomato, corn, and lime.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["black beans", "avocado", "tomatoes", "corn"], ["10 min", "Vegan", "Quick", "Gluten-free"]),
+  recipe("Turkey chili rice", "Ground turkey, beans, tomatoes, and rice for a batch meal.", "mexican", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["turkey", "beans", "tomatoes", "rice"], ["35 min", "High protein", "Gluten-free", "Batch cook"]),
+  recipe("Mushroom corn quesadilla", "A vegetarian quesadilla using mushrooms, corn, and cheese.", "mexican", ["vegetarian", "quick", "low-cost"], ["nut-free"], ["mushrooms", "corn", "cheese", "tortillas"], ["15 min", "Vegetarian", "Quick", "Mexican"]),
+  recipe("Potato black bean hash", "A skillet hash with potatoes, black beans, peppers, and salsa.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["potatoes", "black beans", "peppers", "salsa"], ["24 min", "Vegan", "Low cost", "Gluten-free"]),
+  recipe("Beef taco rice bowl", "Beef, rice, beans, tomatoes, and lettuce in a filling bowl.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["beef", "rice", "black beans", "tomatoes"], ["22 min", "High protein", "Gluten-free", "Mexican"]),
+
+  recipe("Indian lentil carrot dal", "Uses lentils and carrots in a freezer-friendly vegan dal.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "carrots", "tomatoes", "rice"], ["30 min", "Vegan", "Indian", "High protein"]),
+  recipe("Chickpea spinach curry", "A tomato curry with chickpeas, spinach, and rice.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "spinach", "tomatoes", "rice"], ["28 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Tofu tikka rice", "A dairy-free tikka-style tofu bowl with rice and peppers.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "rice", "peppers", "tomatoes"], ["30 min", "Vegan", "High protein", "Indian"]),
+  recipe("Egg curry tomato rice", "Boiled eggs in a tomato curry over rice.", "indian", ["vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "tomatoes", "rice", "onion"], ["25 min", "Vegetarian", "High protein", "Gluten-free"]),
+  recipe("Chicken chana masala", "Chicken and chickpeas simmered with tomatoes and spices.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["chicken", "chickpeas", "tomatoes", "rice"], ["35 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Cauliflower potato aloo gobi", "A vegan potato and cauliflower skillet with warm spices.", "indian", ["vegan", "vegetarian", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["cauliflower", "potatoes", "peas", "tomatoes"], ["30 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Coconut vegetable korma", "A coconut curry for vegetables, chickpeas, and rice.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["coconut milk", "chickpeas", "carrots", "rice"], ["32 min", "Vegan", "Gluten-free", "Indian"]),
+  recipe("Paneer tomato peas", "Paneer, peas, and tomato sauce for a vegetarian protein dinner.", "indian", ["vegetarian", "high-protein", "gluten-free"], ["nut-free"], ["paneer", "peas", "tomatoes", "rice"], ["28 min", "Vegetarian", "High protein", "Indian"]),
+  recipe("Fish curry rice", "A coconut tomato curry with fish and rice.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["fish", "coconut milk", "tomatoes", "rice"], ["30 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Kidney bean rajma", "A low-cost kidney bean curry with rice.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["kidney beans", "tomatoes", "onion", "rice"], ["35 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Spiced yogurt potato bowl", "Potatoes, chickpeas, yogurt, and cucumber with Indian spices.", "indian", ["vegetarian", "high-protein", "gluten-free", "low-cost"], ["nut-free"], ["potatoes", "chickpeas", "greek yogurt", "cucumber"], ["20 min", "Vegetarian", "Gluten-free", "Indian"]),
+  recipe("Quick cumin rice peas", "A fast rice skillet with peas, carrots, cumin, and eggs.", "indian", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["rice", "peas", "carrots", "eggs"], ["15 min", "Vegetarian", "Quick", "Gluten-free"]),
+  recipe("Red lentil spinach dal", "Red lentils and spinach cook into a fast high-protein dal.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["red lentils", "spinach", "tomatoes", "rice"], ["22 min", "Vegan", "High protein", "Quick"]),
+
+  recipe("American freezer breakfast bake", "Uses eggs, milk, and bread for a batch breakfast.", "american", ["vegetarian", "high-protein"], ["nut-free"], ["eggs", "milk", "bread", "spinach"], ["35 min", "Vegetarian", "Batch cook", "High protein"]),
+  recipe("Turkey bean chili", "A high-protein chili with turkey, beans, tomatoes, and corn.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["turkey", "beans", "tomatoes", "corn"], ["35 min", "High protein", "Gluten-free", "American"]),
+  recipe("Chicken rice casserole", "Chicken, rice, broccoli, and cheese baked into a comfort meal.", "american", ["high-protein", "gluten-free"], ["nut-free"], ["chicken", "rice", "broccoli", "cheese"], ["40 min", "High protein", "Gluten-free", "Batch cook"]),
+  recipe("Tuna melt skillet", "Tuna, bread, tomato, and cheese in a quick skillet melt.", "american", ["high-protein", "quick", "low-cost"], ["nut-free"], ["tuna", "bread", "tomatoes", "cheese"], ["15 min", "High protein", "Quick", "American"]),
+  recipe("Lentil sloppy joes", "A vegan sloppy joe filling with lentils and tomato sauce.", "american", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "tomatoes", "onion", "buns"], ["30 min", "Vegan", "High protein", "Low cost"]),
+  recipe("BBQ tofu sweet potato", "Tofu and sweet potato with smoky sauce and cabbage.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "sweet potato", "cabbage", "bbq sauce"], ["30 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Egg salad lettuce cups", "A quick high-protein lunch with eggs, lettuce, and cucumber.", "american", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "lettuce", "cucumber", "celery"], ["12 min", "Vegetarian", "Quick", "Gluten-free"]),
+  recipe("Veggie burger bowl", "Beans, rice, lettuce, tomato, and pickles as a burger-style bowl.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["beans", "rice", "lettuce", "tomatoes"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("Salmon potato cakes", "Salmon, potatoes, egg, and herbs formed into crisp cakes.", "american", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["salmon", "potatoes", "eggs", "parsley"], ["28 min", "High protein", "Gluten-free", "American"]),
+  recipe("Mac and cheese peas", "A comfort pasta using macaroni, cheese, milk, and peas.", "american", ["vegetarian", "low-cost"], ["nut-free"], ["pasta", "cheese", "milk", "peas"], ["22 min", "Vegetarian", "Low cost", "American"]),
+  recipe("Broccoli cheddar frittata", "Eggs, broccoli, and cheddar for a protein-heavy vegetarian meal.", "american", ["vegetarian", "high-protein", "gluten-free", "quick"], ["nut-free"], ["eggs", "broccoli", "cheddar", "onion"], ["18 min", "Vegetarian", "High protein", "Gluten-free"]),
+  recipe("White bean vegetable soup", "A low-cost soup with white beans, carrots, celery, and tomatoes.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "carrots", "celery", "tomatoes"], ["32 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Chicken avocado bowl", "Chicken, rice, avocado, lettuce, and tomatoes in a fast bowl.", "american", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chicken", "rice", "avocado", "lettuce"], ["18 min", "High protein", "Quick", "Gluten-free"]),
+  recipe("Stuffed baked potatoes", "Baked potatoes filled with beans, broccoli, and cheese.", "american", ["vegetarian", "high-protein", "gluten-free", "low-cost"], ["nut-free"], ["potatoes", "beans", "broccoli", "cheese"], ["35 min", "Vegetarian", "Gluten-free", "Low cost"]),
+
+  recipe("Roasted pepper chickpea couscous", "A fast couscous bowl with roasted peppers, chickpeas, cucumber, and herbs.", "mediterranean", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["couscous", "chickpeas", "peppers", "cucumber"], ["18 min", "Vegan", "High protein", "Quick"]),
+  recipe("Lemon herb chicken potatoes", "Chicken, potatoes, carrots, and lemon roast together in one tray.", "mediterranean", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chicken", "potatoes", "carrots", "lemon"], ["38 min", "High protein", "Gluten-free", "Tray bake"]),
+  recipe("Sardine tomato toast", "A quick toast using sardines, tomatoes, cucumber, and parsley.", "mediterranean", ["high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["sardines", "bread", "tomatoes", "cucumber"], ["10 min", "High protein", "Quick", "Low cost"]),
+  recipe("Falafel salad bowl", "Chickpea falafel with lettuce, cucumber, tomatoes, and tahini-free dressing.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "lettuce", "cucumber", "tomatoes"], ["25 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Spinach feta omelet", "A quick omelet with spinach, feta, tomatoes, and herbs.", "mediterranean", ["vegetarian", "high-protein", "gluten-free", "quick"], ["nut-free"], ["eggs", "spinach", "feta", "tomatoes"], ["12 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Lentil lettuce tabbouleh cups", "Lentils, tomatoes, cucumber, and parsley served in lettuce cups.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "lettuce", "tomatoes", "cucumber"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("Gazpacho bean bowl", "Cold tomato soup becomes a meal with white beans and cucumber.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["tomatoes", "white beans", "cucumber", "peppers"], ["12 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Turkey zucchini skillet", "Ground turkey, zucchini, tomatoes, and rice make a fast high-protein skillet.", "mediterranean", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["turkey", "zucchini", "tomatoes", "rice"], ["22 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Cod potato tomato stew", "Cod, potatoes, tomatoes, and onions simmer into a light stew.", "mediterranean", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["cod", "potatoes", "tomatoes", "onion"], ["32 min", "High protein", "Gluten-free", "Fish"]),
+  recipe("Greek bean pita pockets", "White beans, cucumber, tomato, and lettuce stuffed into pita.", "mediterranean", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "pita", "cucumber", "tomatoes"], ["12 min", "Vegan", "High protein", "Quick"]),
+  recipe("Egg tomato shakshuka", "Eggs poached in tomatoes, peppers, and onions for a quick skillet meal.", "mediterranean", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "tomatoes", "peppers", "onion"], ["20 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Cauliflower chickpea tray", "Cauliflower, chickpeas, carrots, and lemon roast into a vegan tray meal.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["cauliflower", "chickpeas", "carrots", "lemon"], ["35 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Pasta primavera beans", "Pasta with white beans, zucchini, tomatoes, and basil.", "mediterranean", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["pasta", "white beans", "zucchini", "tomatoes"], ["24 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Yogurt herb salmon salad", "Salmon, Greek yogurt, cucumber, and potatoes become a chilled protein salad.", "mediterranean", ["high-protein", "gluten-free", "quick"], ["nut-free"], ["salmon", "greek yogurt", "cucumber", "potatoes"], ["18 min", "High protein", "Gluten-free", "Quick"]),
+
+  recipe("Tofu spinach ramen", "A quick noodle soup with tofu, spinach, mushrooms, and ginger.", "asian", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["tofu", "ramen noodles", "spinach", "mushrooms"], ["18 min", "Vegan", "High protein", "Quick"]),
+  recipe("Shrimp cucumber rice bowl", "Shrimp, cucumber, rice, and carrots make a fresh high-protein bowl.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["shrimp", "cucumber", "rice", "carrots"], ["16 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Chickpea curry noodles", "Chickpeas, noodles, carrots, and coconut milk make a fast curry bowl.", "asian", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "noodles", "carrots", "coconut milk"], ["20 min", "Vegan", "High protein", "Quick"]),
+  recipe("Peanut-free pad thai tofu", "Rice noodles, tofu, eggs, and cabbage in a nut-free pad thai style.", "asian", ["vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["rice noodles", "tofu", "eggs", "cabbage"], ["22 min", "Vegetarian", "Nut-free", "Gluten-free"]),
+  recipe("Chicken cabbage rice skillet", "Chicken, cabbage, carrots, and rice in a quick ginger skillet.", "asian", ["high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["chicken", "cabbage", "carrots", "rice"], ["22 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Mushroom edamame soba", "Soba noodles with mushrooms, edamame, spinach, and ginger.", "asian", ["vegan", "vegetarian", "high-protein", "quick"], ["dairy-free", "nut-free"], ["soba noodles", "mushrooms", "edamame", "spinach"], ["20 min", "Vegan", "High protein", "Asian"]),
+  recipe("Coconut tofu green bean curry", "Tofu, green beans, carrots, and coconut milk simmer into a mild curry.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "green beans", "carrots", "coconut milk"], ["28 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Turkey lettuce rice bowl", "Turkey, lettuce, cucumber, carrots, and rice for a fresh quick bowl.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["turkey", "lettuce", "cucumber", "rice"], ["18 min", "High protein", "Quick", "Gluten-free"]),
+  recipe("Egg drop spinach rice soup", "Eggs, spinach, rice, and carrots make a fast comforting soup.", "asian", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "spinach", "rice", "carrots"], ["15 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Sticky tofu broccoli potatoes", "Tofu, broccoli, and potatoes roast with a sticky tamari glaze.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "broccoli", "potatoes", "tamari"], ["30 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Tuna cucumber sushi bowl", "Tuna, rice, cucumber, carrots, and avocado in a simple sushi bowl.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tuna", "rice", "cucumber", "avocado"], ["12 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Cabbage egg noodle stir fry", "Eggs, noodles, cabbage, and carrots cook into a cheap quick dinner.", "asian", ["vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "noodles", "cabbage", "carrots"], ["16 min", "Vegetarian", "Low cost", "Quick"]),
+  recipe("Sweet potato chickpea red curry", "Sweet potato, chickpeas, spinach, and coconut milk in a red curry.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["sweet potato", "chickpeas", "spinach", "coconut milk"], ["30 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Beef cucumber noodle salad", "Beef, cucumber, noodles, and carrots make a cold high-protein salad.", "asian", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["beef", "cucumber", "noodles", "carrots"], ["20 min", "High protein", "Quick", "Asian"]),
+
+  recipe("Lentil bolognese pasta", "A vegan tomato bolognese with lentils, pasta, carrots, and herbs.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "pasta", "tomatoes", "carrots"], ["30 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Basil bean potato salad", "Potatoes, white beans, basil, tomatoes, and cucumber in a chilled salad.", "italian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["potatoes", "white beans", "basil", "tomatoes"], ["18 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Tomato zucchini gnocchi", "Gnocchi, zucchini, tomatoes, and spinach cook in one pan.", "italian", ["vegetarian", "quick", "low-cost"], ["nut-free"], ["gnocchi", "zucchini", "tomatoes", "spinach"], ["18 min", "Vegetarian", "Quick", "Italian"]),
+  recipe("Chicken pesto rice", "Chicken, rice, basil pesto, tomatoes, and spinach in a quick skillet.", "italian", ["high-protein", "gluten-free", "quick"], ["nut-free"], ["chicken", "rice", "basil", "tomatoes"], ["22 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Salmon pea risotto", "A creamy rice dish using salmon, peas, onion, and parmesan.", "italian", ["high-protein", "gluten-free"], ["nut-free"], ["salmon", "rice", "peas", "parmesan"], ["32 min", "High protein", "Gluten-free", "Italian"]),
+  recipe("Mushroom bean bruschetta", "White beans, mushrooms, tomatoes, and basil piled onto toast.", "italian", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "mushrooms", "tomatoes", "bread"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("Turkey tomato meatballs", "Turkey meatballs simmered with tomatoes and served over rice or pasta.", "italian", ["high-protein", "low-cost"], ["dairy-free", "nut-free"], ["turkey", "tomatoes", "onion", "rice"], ["32 min", "High protein", "Italian", "Low cost"]),
+  recipe("Farro chickpea salad", "Farro, chickpeas, cucumber, tomatoes, and basil for a make-ahead salad.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["farro", "chickpeas", "cucumber", "tomatoes"], ["20 min", "Vegan", "High protein", "Italian"]),
+  recipe("Kale white bean pasta", "Pasta, white beans, kale, tomatoes, and garlic in a pantry sauce.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["pasta", "white beans", "kale", "tomatoes"], ["24 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Ricotta pea toast", "Ricotta, peas, lemon, and herbs on toast for a quick vegetarian meal.", "italian", ["vegetarian", "high-protein", "quick", "low-cost"], ["nut-free"], ["ricotta", "peas", "bread", "lemon"], ["10 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Egg tomato polenta", "Eggs, tomato sauce, spinach, and polenta make a quick gluten-free bowl.", "italian", ["vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["eggs", "tomatoes", "spinach", "polenta"], ["18 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Sardine lemon pasta", "Sardines, pasta, lemon, parsley, and tomatoes make a pantry dinner.", "italian", ["high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["sardines", "pasta", "lemon", "tomatoes"], ["18 min", "High protein", "Quick", "Low cost"]),
+  recipe("Tofu caponata rice", "Tofu, eggplant, tomatoes, olives, and rice make a vegan caponata bowl.", "italian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "eggplant", "tomatoes", "rice"], ["28 min", "Vegan", "Gluten-free", "High protein"]),
+
+  recipe("Pinto bean taco salad", "Pinto beans, lettuce, tomatoes, corn, and avocado in a quick taco salad.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["pinto beans", "lettuce", "tomatoes", "corn"], ["12 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Chicken avocado lettuce tacos", "Chicken, avocado, tomatoes, and lettuce leaves make light tacos.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chicken", "avocado", "lettuce", "tomatoes"], ["18 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Sweet corn egg skillet", "Eggs, corn, potatoes, peppers, and salsa in a quick breakfast skillet.", "mexican", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "corn", "potatoes", "peppers"], ["18 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Tofu enchilada rice", "Tofu, rice, beans, tomatoes, and enchilada sauce make a vegan bowl.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "rice", "black beans", "tomatoes"], ["28 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Shrimp black bean bowl", "Shrimp, black beans, rice, salsa, and cabbage in a high-protein bowl.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["shrimp", "black beans", "rice", "cabbage"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Lentil stuffed peppers", "Peppers stuffed with lentils, rice, tomatoes, and corn.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["peppers", "lentils", "rice", "tomatoes"], ["38 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Turkey zucchini taco boats", "Zucchini boats filled with turkey, beans, tomatoes, and spices.", "mexican", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["turkey", "zucchini", "black beans", "tomatoes"], ["32 min", "High protein", "Gluten-free", "Mexican"]),
+  recipe("Breakfast potato tacos", "Potatoes, eggs, peppers, and salsa tucked into warm tortillas.", "mexican", ["vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["potatoes", "eggs", "peppers", "tortillas"], ["20 min", "Vegetarian", "Quick", "Low cost"]),
+  recipe("Bean corn tostadas", "Crisp tostadas topped with beans, corn, lettuce, and tomatoes.", "mexican", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["beans", "corn", "lettuce", "tomatoes"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("Salmon salsa rice", "Salmon, rice, salsa, avocado, and cabbage for a fresh bowl.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["salmon", "rice", "salsa", "avocado"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Mushroom black bean soup", "Mushrooms, black beans, tomatoes, corn, and peppers in a hearty soup.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["mushrooms", "black beans", "tomatoes", "corn"], ["30 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Quinoa chickpea burrito bowl", "Quinoa, chickpeas, tomatoes, corn, and lettuce make a vegan bowl.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["quinoa", "chickpeas", "tomatoes", "corn"], ["18 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Beef pepper lettuce cups", "Beef, peppers, black beans, and salsa served in lettuce cups.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["beef", "peppers", "black beans", "lettuce"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+
+  recipe("Tofu saag rice", "Tofu, spinach, tomatoes, and rice in a dairy-free saag-style bowl.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "spinach", "tomatoes", "rice"], ["30 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Chickpea cucumber chaat", "Chickpeas, cucumber, potatoes, tomatoes, and yogurt-free chaat spices.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "cucumber", "potatoes", "tomatoes"], ["15 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Chicken spinach curry", "Chicken, spinach, tomatoes, and rice simmer into a high-protein curry.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["chicken", "spinach", "tomatoes", "rice"], ["32 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Lentil coconut soup", "Red lentils, coconut milk, carrots, and spinach make a creamy vegan soup.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["red lentils", "coconut milk", "carrots", "spinach"], ["28 min", "Vegan", "High protein", "Gluten-free"]),
+  recipe("Potato pea curry", "Potatoes, peas, tomatoes, and rice make a low-cost vegan curry.", "indian", ["vegan", "vegetarian", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["potatoes", "peas", "tomatoes", "rice"], ["30 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Turkey keema rice", "Ground turkey, peas, tomatoes, and rice in a quick keema-style skillet.", "indian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["turkey", "peas", "tomatoes", "rice"], ["24 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Eggplant chickpea masala", "Eggplant, chickpeas, tomatoes, and rice in a hearty vegan masala.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["eggplant", "chickpeas", "tomatoes", "rice"], ["34 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Salmon tomato curry", "Salmon, tomatoes, coconut milk, spinach, and rice in a mild curry.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["salmon", "tomatoes", "coconut milk", "spinach"], ["28 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Mung bean vegetable khichdi", "Mung beans, rice, carrots, peas, and spices cook into a soft one-pot meal.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["mung beans", "rice", "carrots", "peas"], ["35 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Paneer cucumber wrap", "Paneer, cucumber, tomatoes, spinach, and flatbread in a vegetarian wrap.", "indian", ["vegetarian", "high-protein", "quick"], ["nut-free"], ["paneer", "cucumber", "tomatoes", "flatbread"], ["15 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Tofu cauliflower biryani", "Tofu, cauliflower, rice, peas, and spices in a vegan biryani-style pan.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "cauliflower", "rice", "peas"], ["34 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Red bean spinach curry", "Kidney beans, spinach, tomatoes, and rice in a high-protein curry.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["kidney beans", "spinach", "tomatoes", "rice"], ["30 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Yogurt lentil bowl", "Lentils, Greek yogurt, cucumber, tomatoes, and rice in a cooling bowl.", "indian", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["nut-free"], ["lentils", "greek yogurt", "cucumber", "rice"], ["18 min", "Vegetarian", "High protein", "Quick"]),
+
+  recipe("Chicken bean soup", "Chicken, white beans, carrots, celery, and tomatoes in a simple soup.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chicken", "white beans", "carrots", "celery"], ["32 min", "High protein", "Gluten-free", "Low cost"]),
+  recipe("Tofu ranch potato bowl", "Tofu, potatoes, lettuce, cucumber, and dairy-free ranch-style dressing.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "potatoes", "lettuce", "cucumber"], ["25 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Turkey lettuce burger bowls", "Turkey, lettuce, tomatoes, potatoes, and pickles in a burger-style bowl.", "american", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["turkey", "lettuce", "tomatoes", "potatoes"], ["22 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Salmon corn chowder", "Salmon, corn, potatoes, milk, and celery in a hearty chowder.", "american", ["high-protein", "gluten-free"], ["nut-free"], ["salmon", "corn", "potatoes", "milk"], ["35 min", "High protein", "Gluten-free", "American"]),
+  recipe("Chickpea avocado toast", "Chickpeas, avocado, tomatoes, and bread make a quick plant-based toast.", "american", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "avocado", "tomatoes", "bread"], ["10 min", "Vegan", "High protein", "Quick"]),
+  recipe("Breakfast bean hash", "Beans, potatoes, eggs, peppers, and onions in a protein breakfast skillet.", "american", ["vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["beans", "potatoes", "eggs", "peppers"], ["24 min", "Vegetarian", "High protein", "Low cost"]),
+  recipe("BBQ chicken rice skillet", "Chicken, rice, corn, tomatoes, and BBQ sauce make a quick skillet.", "american", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chicken", "rice", "corn", "tomatoes"], ["22 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Lentil shepherd pie", "Lentils, potatoes, carrots, peas, and tomatoes baked into a vegan pie.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "potatoes", "carrots", "peas"], ["42 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Tuna white bean lettuce wraps", "Tuna, white beans, cucumber, and tomatoes wrapped in lettuce.", "american", ["high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["tuna", "white beans", "lettuce", "cucumber"], ["10 min", "High protein", "Quick", "Gluten-free"]),
+  recipe("Broccoli tofu grain bowl", "Tofu, broccoli, rice, carrots, and a simple herb dressing.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "broccoli", "rice", "carrots"], ["20 min", "Vegan", "High protein", "Quick"]),
+  recipe("Beef potato skillet", "Beef, potatoes, peppers, onions, and tomatoes in a filling skillet.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["beef", "potatoes", "peppers", "tomatoes"], ["28 min", "High protein", "Gluten-free", "American"]),
+  recipe("Turkey egg breakfast cups", "Turkey, eggs, spinach, peppers, and potatoes baked into breakfast cups.", "american", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["turkey", "eggs", "spinach", "peppers"], ["30 min", "High protein", "Gluten-free", "Batch cook"]),
+  recipe("Sweet potato black bean bake", "Sweet potatoes, black beans, corn, tomatoes, and peppers in a vegan bake.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["sweet potato", "black beans", "corn", "tomatoes"], ["38 min", "Vegan", "Gluten-free", "Low cost"])
 ];
 
 const defaultShoppingList = [
@@ -334,9 +575,11 @@ const state = {
   currentUser: null,
   data: null,
   activeView: "dashboard",
+  openInventoryZone: null,
+  activeInventoryZone: null,
   receiptScanCount: 0,
   search: "",
-  recipeStatus: "RecipeNLG local subset loaded. TheMealDB can be fetched live."
+  recipeStatus: "Expanded local recipe catalog loaded. TheMealDB can still be fetched live."
 };
 
 const viewTitles = {
@@ -355,6 +598,9 @@ const loginForm = document.querySelector("#loginForm");
 const signupForm = document.querySelector("#signupForm");
 const settingsForm = document.querySelector("#settingsForm");
 const toast = document.querySelector("#toast");
+const recipeModal = document.querySelector("#recipeModal");
+const recipeModalContent = document.querySelector("#recipeModalContent");
+let lastRecipeFocus = null;
 
 class MercadonaReceiptParser {
   parseReceipt(rawText) {
@@ -550,7 +796,13 @@ const receiptFileInput = document.querySelector("#receiptFileInput");
 const mercadonaReceiptParser = new MercadonaReceiptParser();
 
 function loadUsers() {
-  const rawUsers = JSON.parse(localStorage.getItem(USER_KEY) || "[]");
+  let rawUsers = [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(USER_KEY) || "[]");
+    rawUsers = Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    console.error("Could not read saved users:", error);
+  }
   const stored = rawUsers.map((user) => {
     const fallback = user.email === DEMO_USER.email && !user.preferences ? DEMO_USER.preferences : DEFAULT_PREFERENCES;
     return normalizeUser(user, fallback);
@@ -634,27 +886,94 @@ function formatPreference(value) {
     .join(" ");
 }
 
+function localRecipeCatalog() {
+  return structuredClone(recipeNlgSeedCatalog).map((entry) => ({ ...entry, source: "RecipeNLG local" }));
+}
+
 function createDefaultData() {
   return {
     items: structuredClone(defaultItems),
     shoppingList: structuredClone(defaultShoppingList),
-    recipeNlgRecipes: structuredClone(recipeNlgSeedCatalog).map((recipe) => ({ ...recipe, source: "RecipeNLG local" })),
+    recipeNlgRecipes: localRecipeCatalog(),
     mealDbRecipes: [],
     savedKg: 4.8,
     rescuedItems: 12,
     lastExpiredDate: null,
     ecoScoreHistory: [],
     mealPlan: [
-      { day: "Mon", title: "Spinach flatbread", note: "Uses yogurt and bread" },
-      { day: "Tue", title: "Mushroom rice bowl", note: "Uses cooked rice" },
+      { day: "Mon", title: "Spinach yogurt flatbread", note: "Uses yogurt and bread" },
+      { day: "Tue", title: "Ginger mushroom rice bowl", note: "Uses cooked rice" },
       { day: "Wed", title: "Tomato chickpea stew", note: "Freezer safe" }
     ]
   };
 }
 
+function normalizeInventoryItem(item) {
+  const name = String(item?.name ?? "").replace(/\s+/g, " ").trim();
+  if (!name) return null;
+
+  const days = normalizeDays(item?.days, getSmartExpiryDays(name));
+  const fallbackColor = days <= 2 ? URGENT_ITEM_COLOR : DEFAULT_ITEM_COLOR;
+
+  return {
+    ...item,
+    id: item?.id || crypto.randomUUID(),
+    name,
+    place: normalizeStoragePlace(item?.place),
+    quantity: normalizeQuantityText(item?.quantity),
+    days,
+    color: safeColor(item?.color, fallbackColor)
+  };
+}
+
+function normalizeShoppingEntry(entry) {
+  const item = String(entry?.item ?? "").replace(/\s+/g, " ").trim();
+  if (!item) return null;
+
+  return {
+    ...entry,
+    id: entry?.id || crypto.randomUUID(),
+    item,
+    quantity: normalizeQuantityText(entry?.quantity),
+    category: normalizeShoppingCategory(entry?.category),
+    source: String(entry?.source || "Manual").replace(/\s+/g, " ").trim(),
+    status: normalizeShoppingStatus(entry?.status)
+  };
+}
+
+function normalizeRecipeRecord(recipe, fallbackSource = "Recipe source") {
+  const title = String(recipe?.title || "").replace(/\s+/g, " ").trim();
+  if (!title) return null;
+  const ingredients = Array.isArray(recipe?.ingredients)
+    ? recipe.ingredients.map((ingredient) => String(ingredient || "").trim()).filter(Boolean)
+    : [];
+  const fallbackBody = ingredients.length
+    ? `Recipe using ${ingredients.slice(0, 4).join(", ")}.`
+    : "Recipe details available.";
+
+  return {
+    ...recipe,
+    title,
+    body: String(recipe?.body || fallbackBody).trim(),
+    cuisine: String(recipe?.cuisine || "american").trim(),
+    diet: Array.isArray(recipe?.diet) ? recipe.diet.map(String) : [],
+    restrictions: Array.isArray(recipe?.restrictions) ? recipe.restrictions.map(String) : [],
+    ingredients,
+    instructions: Array.isArray(recipe?.instructions) ? recipe.instructions.map((step) => String(step || "").trim()).filter(Boolean) : [],
+    tags: Array.isArray(recipe?.tags) ? recipe.tags.map(String) : [],
+    source: String(recipe?.source || fallbackSource).trim()
+  };
+}
+
 function loadUserData(email) {
   const stored = localStorage.getItem(stateKey(email));
-  if (stored) return migrateUserData(JSON.parse(stored));
+  if (stored) {
+    try {
+      return migrateUserData(JSON.parse(stored));
+    } catch (error) {
+      console.error("Could not read saved user data:", error);
+    }
+  }
   const data = createDefaultData();
   localStorage.setItem(stateKey(email), JSON.stringify(data));
   return data;
@@ -677,12 +996,48 @@ function migrateUserData(data) {
         }))
       : structuredClone(defaultShoppingList);
   }
+  migrated.items = Array.isArray(migrated.items)
+    ? migrated.items.map(normalizeInventoryItem).filter(Boolean)
+    : structuredClone(defaultItems);
+  migrated.shoppingList = Array.isArray(migrated.shoppingList)
+    ? migrated.shoppingList.map(normalizeShoppingEntry).filter(Boolean)
+    : structuredClone(defaultShoppingList);
   if (!Array.isArray(migrated.recipeNlgRecipes)) {
-    migrated.recipeNlgRecipes = structuredClone(recipeNlgSeedCatalog).map((recipe) => ({ ...recipe, source: "RecipeNLG local" }));
+    migrated.recipeNlgRecipes = localRecipeCatalog();
   }
   if (!Array.isArray(migrated.mealDbRecipes)) {
     migrated.mealDbRecipes = [];
   }
+  migrated.recipeNlgRecipes = dedupeRecipes([
+    ...localRecipeCatalog(),
+    ...migrated.recipeNlgRecipes
+  ]).map((recipe) => normalizeRecipeRecord(recipe, "RecipeNLG local")).filter(Boolean);
+  migrated.mealDbRecipes = migrated.mealDbRecipes
+    .map((recipe) => normalizeRecipeRecord(recipe, "TheMealDB"))
+    .filter(Boolean);
+  migrated.savedKg = nonNegativeNumber(migrated.savedKg, 0);
+  migrated.rescuedItems = nonNegativeNumber(migrated.rescuedItems, 0);
+  migrated.expiredRemovedCount = migrated.expiredRemovedCount === undefined
+    ? migrated.items.filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityToNumber(item.quantity), 0)
+    : nonNegativeNumber(migrated.expiredRemovedCount, 0);
+  migrated.ecoScoreHistory = Array.isArray(migrated.ecoScoreHistory)
+    ? migrated.ecoScoreHistory
+        .map((entry) => ({
+          date: String(entry?.date || ""),
+          score: Math.min(100, nonNegativeNumber(entry?.score, NaN))
+        }))
+        .filter((entry) => /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && Number.isFinite(entry.score))
+    : [];
+  migrated.mealPlan = Array.isArray(migrated.mealPlan)
+    ? migrated.mealPlan
+        .map((meal) => ({
+          day: String(meal?.day || "").trim(),
+          title: String(meal?.title || "").trim(),
+          note: String(meal?.note || "").trim()
+        }))
+        .filter((meal) => meal.day && meal.title)
+    : createDefaultData().mealPlan;
+  if (!migrated.mealPlan.length) migrated.mealPlan = createDefaultData().mealPlan;
   localStorage.setItem(stateKey(state.currentUser?.email || ""), JSON.stringify(migrated));
   return migrated;
 }
@@ -734,11 +1089,11 @@ function logout() {
 }
 
 function sortedItems() {
-  return [...state.data.items].sort((a, b) => a.days - b.days);
+  return [...state.data.items].sort((a, b) => normalizeDays(a.days) - normalizeDays(b.days));
 }
 
 function expiringItems() {
-  return sortedItems().filter((item) => item.days <= 5);
+  return sortedItems().filter((item) => normalizeDays(item.days) <= 5);
 }
 
 function quantityToNumber(quantityText) {
@@ -748,7 +1103,7 @@ function quantityToNumber(quantityText) {
   if (!text) return 1;
 
   // Grab the first number-like token (supports decimals and comma decimals)
-  const match = text.match(/(\d+(?:[\.,]\d+)?)/);
+  const match = text.match(/(-?\d+(?:[\.,]\d+)?)/);
   if (!match) return 1;
 
   const raw = match[1].replace(/,/g, ".");
@@ -761,12 +1116,12 @@ function ecoScore() {
   // Rescued items: state.data.rescuedItems (quantity-weighted)
   // Expired items: state.data.expiredRemovedCount (quantity-weighted)
   // If that counter doesn't exist yet, fall back to items still tracked in inventory with days < 0.
-  const rescuedCount = state.data.rescuedItems ?? 0;
+  const rescuedCount = nonNegativeNumber(state.data.rescuedItems, 0);
 
   // Quantity-weighted fallback while older states don't have expiredRemovedCount yet.
-  const expiredCount =
-    state.data.expiredRemovedCount ??
-    sortedItems().filter((item) => item.days < 0).reduce((sum, item) => sum + quantityToNumber(item.quantity), 0);
+  const expiredCount = state.data.expiredRemovedCount === undefined
+    ? sortedItems().filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityToNumber(item.quantity), 0)
+    : nonNegativeNumber(state.data.expiredRemovedCount, 0);
 
   const total = rescuedCount + expiredCount;
   if (total <= 0) return "--";
@@ -779,17 +1134,19 @@ function ecoScore() {
 function computeStreak() {
   const lastExpired = state.data.lastExpiredDate;
   if (!lastExpired) return null; // no expiry ever recorded = streak not started
+  const lastExpiredTime = Date.parse(lastExpired);
+  if (!Number.isFinite(lastExpiredTime)) return null;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const last = new Date(lastExpired);
+  const last = new Date(lastExpiredTime);
   last.setHours(0, 0, 0, 0);
   const diffMs = today - last;
   const diffDays = Math.floor(diffMs / 86400000);
-  return diffDays; // 0 = expired today (streak broken), >0 = days since last expiry
+  return Math.max(0, diffDays); // 0 = expired today (streak broken), >0 = days since last expiry
 }
 
 function itemSubtitle(item) {
-  return `${item.place} item, ${item.quantity}, ${item.days === 0 ? "expires today" : `${item.days} day${item.days === 1 ? "" : "s"} left`}`;
+  return `${item.place} item, ${item.quantity}, ${formatExpiryPhrase(item.days)}`;
 }
 
 function normalizeText(value) {
@@ -805,7 +1162,7 @@ function recipeKey(recipe) {
 
 function dedupeRecipes(recipes) {
   const byTitle = new Map();
-  recipes.forEach((recipe) => {
+  recipes.map((recipe) => normalizeRecipeRecord(recipe)).filter(Boolean).forEach((recipe) => {
     const key = recipeKey(recipe);
     if (!key) return;
     const existing = byTitle.get(key);
@@ -833,24 +1190,183 @@ function compatibleRecipes() {
   return recipePool().filter((recipe) => {
     if (preferences.diet.includes("vegan") && !recipe.diet.includes("vegan")) return false;
     if (preferences.diet.includes("vegetarian") && !recipe.diet.some((tag) => tag === "vegetarian" || tag === "vegan")) return false;
+    if (preferences.diet.includes("gluten-free") && !recipe.diet.includes("gluten-free")) return false;
     return preferences.restriction.every((restriction) => recipe.restrictions.includes(restriction));
   });
 }
 
-function recommendedRecipes() {
+function recommendedRecipes(limit = RECIPE_RECOMMENDATION_LIMIT) {
   const preferences = state.currentUser?.preferences || DEFAULT_PREFERENCES;
-  const priorityIngredients = sortedItems().slice(0, 6).map((item) => item.name.toLowerCase());
+  const priorityItems = sortedItems().slice(0, 10).map((item) => ({
+    name: normalizeText(item.name),
+    days: normalizeDays(item.days)
+  })).filter((item) => item.name);
   const scored = compatibleRecipes().map((recipe) => {
-    const cuisineScore = preferences.cuisine.includes(recipe.cuisine) ? 8 : 0;
-    const dietScore = preferences.diet.reduce((score, tag) => score + (recipe.diet.includes(tag) ? 3 : 0), 0);
-    const ingredientScore = recipe.ingredients.reduce((score, ingredient) => {
-      return score + (priorityIngredients.some((item) => ingredient.includes(item) || item.includes(ingredient)) ? 2 : 0);
+    const cuisineScore = preferences.cuisine.includes(recipe.cuisine) ? 12 : 0;
+    const dietScore = preferences.diet.reduce((score, tag) => {
+      if (tag === "vegan" || tag === "vegetarian" || tag === "gluten-free") return score;
+      return score + (recipe.diet.includes(tag) ? 5 : 0);
     }, 0);
-    return { recipe, score: cuisineScore + dietScore + ingredientScore };
+    const restrictionScore = preferences.restriction.reduce((score, tag) => score + (recipe.restrictions.includes(tag) ? 3 : 0), 0);
+    const recipeIngredients = recipe.ingredients.map(normalizeText).filter(Boolean);
+    const ingredientScore = recipeIngredients.reduce((score, ingredient) => {
+      const match = priorityItems.find((item) => ingredient.includes(item.name) || item.name.includes(ingredient));
+      if (!match) return score;
+      const expiryBoost = match.days <= 1 ? 7 : match.days <= 3 ? 5 : match.days <= 7 ? 3 : 1;
+      return score + 8 + expiryBoost;
+    }, 0);
+    const coverageScore = priorityItems.length
+      ? recipeIngredients.filter((ingredient) => priorityItems.some((item) => ingredient.includes(item.name) || item.name.includes(ingredient))).length * 2
+      : 0;
+    return { recipe, score: cuisineScore + dietScore + restrictionScore + ingredientScore + coverageScore };
   });
   return scored
     .sort((a, b) => b.score - a.score || a.recipe.title.localeCompare(b.recipe.title))
+    .slice(0, limit)
     .map((entry) => entry.recipe);
+}
+
+function findRecipeByKey(key) {
+  const normalizedKey = normalizeText(key);
+  if (!normalizedKey) return null;
+  return recipePool().find((recipe) => recipeKey(recipe) === normalizedKey) || null;
+}
+
+function uniqueRecipeIngredients(recipe) {
+  const seen = new Set();
+  return (recipe.ingredients || []).map((ingredient) => String(ingredient || "").replace(/\s+/g, " ").trim()).filter((ingredient) => {
+    const key = normalizeText(ingredient);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function activeShoppingEntryFor(name) {
+  const needle = normalizeText(name);
+  if (!needle || !state.data) return null;
+  return state.data.shoppingList.find((entry) => {
+    if (normalizeShoppingStatus(entry.status) === "bought") return false;
+    const haystack = normalizeText(entry.item);
+    return haystack === needle || haystack.includes(needle) || needle.includes(haystack);
+  }) || null;
+}
+
+function hasActiveShoppingItem(name) {
+  return Boolean(activeShoppingEntryFor(name));
+}
+
+function recipeIngredientState(ingredient) {
+  if (hasInventoryItem(ingredient)) {
+    return { status: "ready", label: "In kitchen" };
+  }
+  if (hasActiveShoppingItem(ingredient)) {
+    return { status: "listed", label: "On list" };
+  }
+  return { status: "missing", label: "Missing" };
+}
+
+function recipeIngredientsToBuy(recipe) {
+  return uniqueRecipeIngredients(recipe).filter((ingredient) => recipeIngredientState(ingredient).status === "missing");
+}
+
+function recipeCoverage(recipe) {
+  const ingredients = uniqueRecipeIngredients(recipe);
+  const counts = ingredients.reduce((totals, ingredient) => {
+    totals[recipeIngredientState(ingredient).status] += 1;
+    return totals;
+  }, { ready: 0, listed: 0, missing: 0 });
+  return { ...counts, total: ingredients.length };
+}
+
+function recipeTimeLabel(recipe) {
+  const timeTag = (recipe.tags || []).find((tag) => /\b\d+\s*min\b/i.test(tag));
+  if (timeTag) return timeTag;
+  if ((recipe.diet || []).includes("quick")) return "20 min";
+  if ((recipe.tags || []).some((tag) => normalizeText(tag).includes("batch cook"))) return "40 min";
+  return "30 min";
+}
+
+function recipeServingsLabel(recipe) {
+  const ingredientCount = uniqueRecipeIngredients(recipe).length;
+  return ingredientCount >= 5 ? "3 servings" : "2 servings";
+}
+
+function recipeIngredientPhrase(ingredients) {
+  if (!ingredients.length) return "the ingredients";
+  if (ingredients.length === 1) return ingredients[0];
+  if (ingredients.length === 2) return `${ingredients[0]} and ${ingredients[1]}`;
+  return `${ingredients.slice(0, -1).join(", ")}, and ${ingredients[ingredients.length - 1]}`;
+}
+
+function recipeCuisineSeasoning(recipe) {
+  const seasoningByCuisine = {
+    american: "salt, pepper, garlic, and a little mustard or lemon if you have it",
+    asian: "soy sauce, ginger, garlic, and a small splash of vinegar or lime",
+    indian: "curry powder or garam masala, garlic, ginger, and chili to taste",
+    italian: "olive oil, garlic, basil or oregano, and black pepper",
+    mediterranean: "olive oil, lemon, garlic, parsley, and black pepper",
+    mexican: "cumin, paprika, chili, lime, and cilantro if available"
+  };
+  return seasoningByCuisine[recipe.cuisine] || "salt, pepper, garlic, and any herbs you like";
+}
+
+function recipeInstructions(recipe) {
+  const savedInstructions = Array.isArray(recipe.instructions) ? recipe.instructions.filter(Boolean) : [];
+  if (savedInstructions.length) return savedInstructions;
+
+  const ingredients = uniqueRecipeIngredients(recipe);
+  const titleText = normalizeText(`${recipe.title} ${recipe.body} ${(recipe.tags || []).join(" ")}`);
+  const mainIngredient = ingredients[0] || "the main ingredient";
+  const supportingIngredients = recipeIngredientPhrase(ingredients.slice(1, 4));
+  const seasoning = recipeCuisineSeasoning(recipe);
+  const isBake = /(bake|tray|roast|casserole|frittata|muffin|loaf|sheet pan|sheetpan)/.test(titleText);
+  const isSoup = /(soup|stew|dal|curry|chili|broth)/.test(titleText);
+  const isCold = /(salad|slaw|toast|wrap|sandwich|smoothie)/.test(titleText);
+  const isPastaOrRice = /(pasta|noodle|rice|risotto|grain|bowl)/.test(titleText);
+
+  if (isCold) {
+    return [
+      `Prep ${recipeIngredientPhrase(ingredients.slice(0, 5))}: wash produce, trim anything wilted, and cut everything into bite-size pieces.`,
+      `Make a quick dressing or spread with ${seasoning}. Keep it punchy so the fresh ingredients do not taste flat.`,
+      `Combine ${mainIngredient}${supportingIngredients === "the ingredients" ? "" : ` with ${supportingIngredients}`} and fold gently so the softer ingredients stay intact.`,
+      "Taste, adjust salt or acid, then serve right away. Pack leftovers separately from bread or greens when possible."
+    ];
+  }
+
+  if (isBake) {
+    return [
+      `Heat the oven to 200 C and prep ${recipeIngredientPhrase(ingredients.slice(0, 5))}. Cut dense vegetables smaller so everything cooks evenly.`,
+      `Toss ${mainIngredient}${supportingIngredients === "the ingredients" ? "" : ` and ${supportingIngredients}`} with oil and ${seasoning}.`,
+      "Bake until the firmest ingredient is tender and the edges are lightly browned, usually 20 to 35 minutes depending on size.",
+      "Rest for 5 minutes, then portion into servings. Store leftovers in a sealed container once cool."
+    ];
+  }
+
+  if (isSoup) {
+    return [
+      `Prep ${recipeIngredientPhrase(ingredients.slice(0, 5))}. Start with the aromatics or firm vegetables so they can soften first.`,
+      `Warm oil in a pot, add ${mainIngredient}, then stir in ${supportingIngredients} with ${seasoning}.`,
+      "Add enough water or stock to cover, simmer until tender, and stir occasionally so nothing sticks.",
+      "Taste and adjust seasoning. Finish with herbs, lemon, yogurt, or a small drizzle of oil if it fits your preferences."
+    ];
+  }
+
+  if (isPastaOrRice) {
+    return [
+      `Cook the pasta, rice, noodles, or grain base if it is not already cooked. Save a small splash of cooking water for the sauce.`,
+      `In a pan, cook ${mainIngredient}${supportingIngredients === "the ingredients" ? "" : ` with ${supportingIngredients}`} until hot and tender.`,
+      `Season with ${seasoning}, then fold in the cooked base and loosen with a splash of water or stock if needed.`,
+      "Finish over low heat until everything is glossy and hot. Taste once more before serving."
+    ];
+  }
+
+  return [
+    `Prep ${recipeIngredientPhrase(ingredients.slice(0, 5))}. Put the ingredients that expire soonest closest to your pan so they get used first.`,
+    `Heat a pan with a little oil, then cook ${mainIngredient} until it starts to soften or brown.`,
+    `${supportingIngredients === "the ingredients" ? "Add the remaining ingredients" : `Add ${supportingIngredients}`} and season with ${seasoning}.`,
+    "Cook until hot and tender, then adjust salt, acid, or herbs. Serve immediately or cool and store leftovers."
+  ];
 }
 
 function renderEcoCharts() {
@@ -949,16 +1465,18 @@ function renderMetrics() {
   const score = ecoScore();
   document.querySelector("#metricTracked").textContent = state.data.items.length;
   document.querySelector("#metricExpiring").textContent = expiringItems().length;
-  const rescuedCount = state.data.rescuedItems ?? 0;
+  const rescuedCount = nonNegativeNumber(state.data.rescuedItems, 0);
   document.querySelector("#impactRescued").textContent = rescuedCount;
 
   // Impact page counters should match dashboard metrics.
-  const expiredCount = state.data.expiredRemovedCount ?? expiringItems().filter((item) => item.days < 0).length;
+  const expiredCount = state.data.expiredRemovedCount === undefined
+    ? expiringItems().filter((item) => normalizeDays(item.days) < 0).length
+    : nonNegativeNumber(state.data.expiredRemovedCount, 0);
   document.querySelector("#impactSaved").textContent = expiredCount;
 
   document.querySelector("#metricScore").textContent = score;
   document.querySelector("#impactScore").textContent = score;
-  document.querySelector("#scoreBar").style.width = `${score}%`;
+  document.querySelector("#scoreBar").style.width = `${typeof score === "number" ? score : 0}%`;
 
   // Streak — dashboard tile
   const streak = computeStreak();
@@ -1014,18 +1532,18 @@ function renderMetrics() {
 function renderUseFirst() {
   const container = document.querySelector("#useFirstList");
   const rows = sortedItems()
-    .filter((item) => item.days >= 0)
+    .filter((item) => normalizeDays(item.days) >= 0)
     .slice(0, 6);
 
   container.innerHTML = rows.length
     ? rows.map((item) => `
         <article class="list-row">
-          <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+          <span class="color-dot" style="background:${safeColor(item.color)}" aria-hidden="true"></span>
           <div>
-            <strong>${item.name}</strong>
-            <p>${itemSubtitle(item)}</p>
+            <strong>${escapeHtml(item.name)}</strong>
+            <p>${escapeHtml(itemSubtitle(item))}</p>
           </div>
-          <span class="day-count">${item.days}d</span>
+          <span class="day-count">${escapeHtml(formatDayBadge(item.days))}</span>
         </article>
       `).join("")
     : `<p class="empty-state">No items currently in the inventory</p>`;
@@ -1041,133 +1559,568 @@ function renderAlerts() {
     NotificationSystem.checkExpiryItems(state.data.items, 1, 3);
   }
   
-  container.innerHTML = rows.length ? rows.map((item) => `
-    <article class="alert-row ${item.days < 0 ? "is-expired" : ""}">
-      <span class="alert-badge ${item.days < 0 ? "alert-badge-expired" : ""}">${item.days < 0 ? "☠️" : item.days}</span>
-      <div>
-        <strong>${item.days < 0 ? `${item.name} has expired` : `${item.name} needs a plan`}</strong>
-        <p>${item.days < 0 ? "You were too late to save it" : (item.days <= 1 ? "Use it today or freeze it!" : "Plan it into a recipe before it is forgotten.")}</p>
-      </div>
-    </article>
-  `).join("") : `<p class="empty-state">No urgent expiry alerts.</p>`;
+  container.innerHTML = rows.length ? rows.map((item) => {
+    const days = normalizeDays(item.days);
+    const expired = days < 0;
+    const safeName = escapeHtml(item.name);
+    return `
+      <article class="alert-row ${expired ? "is-expired" : ""}">
+        <span class="alert-badge ${expired ? "alert-badge-expired" : ""}">${expired ? "☠️" : days}</span>
+        <div>
+          <strong>${expired ? `${safeName} has expired` : `${safeName} needs a plan`}</strong>
+          <p>${expired ? "You were too late to save it" : (days <= 1 ? "Use it today or freeze it!" : "Plan it into a recipe before it is forgotten.")}</p>
+        </div>
+      </article>
+    `;
+  }).join("") : `<p class="empty-state">No urgent expiry alerts.</p>`;
 }
 
 function renderMeals() {
   document.querySelector("#mealPlanList").innerHTML = state.data.mealPlan.map((meal) => `
     <article class="meal-row">
-      <span>${meal.day}</span>
-      <strong>${meal.title}</strong>
-      <p>${meal.note}</p>
+      <span>${escapeHtml(meal.day)}</span>
+      <strong>${escapeHtml(meal.title)}</strong>
+      <p>${escapeHtml(meal.note)}</p>
     </article>
   `).join("");
 }
 
+function inventoryZones() {
+  return [
+    {
+      id: "fridge",
+      title: "Fridge",
+      subtitle: "Fresh and chilled",
+      places: ["Fridge"],
+      visual: "fridge"
+    },
+    {
+      id: "pantry-counter",
+      title: "Pantry & counter",
+      subtitle: "Dry goods and room-temperature food",
+      places: ["Pantry", "Counter"],
+      visual: "pantry"
+    },
+    {
+      id: "freezer",
+      title: "Freezer",
+      subtitle: "Frozen for later",
+      places: ["Freezer"],
+      visual: "freezer"
+    }
+  ];
+}
+
+function findInventoryZone(zoneId) {
+  return inventoryZones().find((zone) => zone.id === zoneId) || null;
+}
+
 function renderInventory() {
-  const search = state.search.trim().toLowerCase();
-  const rows = sortedItems().filter((item) => item.name.toLowerCase().includes(search));
-  const storageGroups = ["Pantry", "Freezer", "Counter", "Fridge"];
+  const search = normalizeText(state.search);
+  const rows = sortedItems().filter((item) => {
+    if (!search) return true;
+    return normalizeText(`${item.name} ${item.quantity} ${item.place}`).includes(search);
+  });
+  const zones = inventoryZones();
 
   const renderActions = (item) => {
-    // Expired items: only allow removing from inventory.
-    if (item.days < 0) {
-      return `
-        <button type="button" data-action="remove-all" data-id="${item.id}">Remove</button>
-      `;
+    const itemId = escapeHtml(item.id);
+    const place = normalizeStoragePlace(item.place);
+    if (normalizeDays(item.days) < 0) {
+      return `<button class="storage-action storage-action-remove" type="button" data-action="remove" data-id="${itemId}">Remove</button>`;
     }
 
-    // In the freezer: only allow using.
-    if (item.place === "Freezer") {
-      return `
-      <span class="row-actions">
-        <button type="button" data-action="use-one" data-id="${item.id}">Use 1</button>
-        <button type="button" data-action="use-all" data-id="${item.id}">Use all</button>
-      </span>
-      `;
-    }
-
-    // Fresh items (not in freezer + not expired):
-    // Buttons to Use / Freeze / Expire (per 1, and all).
     return `
-      <span class="row-actions">
-        <button type="button" data-action="use-one" data-id="${item.id}">Use 1</button>
-        <button type="button" data-action="use-all" data-id="${item.id}">Use all</button>
-        <button type="button" data-action="freeze-one" data-id="${item.id}">Freeze 1</button>
-        <button type="button" data-action="freeze-all" data-id="${item.id}">Freeze all</button>
-        <button type="button" data-action="expire-one" data-id="${item.id}">Expire 1</button>
-        <button type="button" data-action="expire-all" data-id="${item.id}">Expire all</button>
+      <button class="storage-action storage-action-use" type="button" data-action="use" data-id="${itemId}">Use</button>
+      ${place !== "Freezer" ? `<button class="storage-action" type="button" data-action="freeze" data-id="${itemId}">Freeze</button>` : ""}
+      ${place !== "Fridge" ? `<button class="storage-action" type="button" data-action="move-fridge" data-id="${itemId}">Move to fridge</button>` : ""}
+    `;
+  };
+
+  const renderStorageVisual = (zone) => {
+    if (zone.visual === "fridge") {
+      return `
+        <span class="storage-visual storage-visual-fridge" aria-hidden="true">
+          <span class="storage-shell">
+            <span class="storage-interior">
+              <span class="storage-shelf"></span>
+              <span class="storage-shelf"></span>
+            </span>
+            <span class="storage-door storage-door-main">
+              <span class="storage-handle"></span>
+              <span class="storage-door-line"></span>
+            </span>
+          </span>
+        </span>
+      `;
+    }
+
+    if (zone.visual === "pantry") {
+      return `
+        <span class="storage-visual storage-visual-pantry" aria-hidden="true">
+          <span class="storage-countertop"></span>
+          <span class="storage-shell">
+            <span class="storage-interior">
+              <span class="storage-shelf"></span>
+              <span class="storage-shelf"></span>
+            </span>
+            <span class="storage-door storage-door-left"><span class="storage-handle"></span></span>
+            <span class="storage-door storage-door-right"><span class="storage-handle"></span></span>
+          </span>
+        </span>
+      `;
+    }
+
+    return `
+      <span class="storage-visual storage-visual-freezer" aria-hidden="true">
+        <span class="storage-shell">
+          <span class="storage-interior">
+            <span class="storage-frost"></span>
+            <span class="storage-shelf"></span>
+            <span class="storage-shelf"></span>
+            <span class="storage-freezer-drawer"></span>
+            <span class="storage-freezer-drawer"></span>
+          </span>
+          <span class="storage-door storage-door-main">
+            <span class="storage-handle"></span>
+          </span>
+        </span>
       </span>
     `;
   };
 
-
-  document.querySelector("#inventoryGrid").innerHTML = storageGroups.map((place) => {
-    const items = rows.filter((item) => item.place === place);
+  const renderStorageItem = (item) => {
+    const days = normalizeDays(item.days);
+    const expired = days < 0;
+    const soon = days >= 0 && days <= 2;
+    const initial = String(item.name || "?").trim().charAt(0).toUpperCase() || "?";
     return `
-      <section class="inventory-block">
-        <div class="block-header">
-          <div>
-            <p class="eyebrow">${place}</p>
-            <h4>${items.length} item${items.length === 1 ? "" : "s"}</h4>
-          </div>
+      <article class="storage-item-row ${expired ? "is-expired" : ""}">
+        <span class="storage-item-icon" style="--item-color:${expired ? "#222" : safeColor(item.color)}" aria-hidden="true">${escapeHtml(initial)}</span>
+        <div class="storage-item-copy">
+          <strong>${escapeHtml(item.name)}</strong>
+          <p>${escapeHtml(item.quantity)}</p>
         </div>
-        <div class="table-wrap">
-          <table class="inventory-table">
-            <thead>
-              <tr>
-                <th>Food</th>
-                <th>Quantity</th>
-                <th>Expires</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${items.length ? items.map((item) => `
-                <tr>
-                  <td>
-                    <span class="food-name">
-                      <span class="color-dot" style="background:${item.days < 0 ? '#222' : item.color}" aria-hidden="true"></span>
-                      ${item.name}
-                    </span>
-                  </td>
-                  <td>${item.quantity}</td>
-                  <td>${item.days === 0 ? "Today" : `${item.days} day${item.days === 1 ? "" : "s"}`}</td>
-                  <td>
-                    <span class="row-actions">
-                      ${renderActions(item)}
-                    </span>
-                  </td>
-                </tr>
-              `).join("") : `
-                <tr>
-                  <td colspan="4" class="empty-cell">No items in ${place.toLowerCase()}.</td>
-                </tr>
-              `}
-            </tbody>
-          </table>
+        <div class="storage-item-meta">
+          <span class="storage-badge ${expired ? "is-danger" : soon ? "is-warning" : ""}">${escapeHtml(formatDaysLabel(days))}</span>
+          <span class="storage-badge">${escapeHtml(normalizeStoragePlace(item.place))}</span>
+        </div>
+        <span class="row-actions storage-item-actions">
+          ${renderActions(item)}
+        </span>
+      </article>
+    `;
+  };
+
+  const renderZoneItems = (zone, items) => {
+    if (!items.length) {
+      return `<p class="empty-state">No ${search ? "matching " : ""}items here.</p>`;
+    }
+
+    if (zone.id !== "pantry-counter") {
+      return `<div class="storage-item-list">${items.map(renderStorageItem).join("")}</div>`;
+    }
+
+    return zone.places.map((place) => {
+      const placeItems = items.filter((item) => normalizeStoragePlace(item.place) === place);
+      return `
+        <section class="storage-subsection">
+          <div class="storage-subsection-header">
+            <p class="eyebrow">${escapeHtml(place)}</p>
+            <strong>${placeItems.length} item${placeItems.length === 1 ? "" : "s"}</strong>
+          </div>
+          ${placeItems.length
+            ? `<div class="storage-item-list">${placeItems.map(renderStorageItem).join("")}</div>`
+            : `<p class="empty-state">No ${search ? "matching " : ""}${place.toLowerCase()} items.</p>`}
+        </section>
+      `;
+    }).join("");
+  };
+
+  if (search) {
+    const searchLabel = state.search.trim();
+    const groups = zones.map((zone) => {
+      const items = rows.filter((item) => zone.places.includes(normalizeStoragePlace(item.place)));
+      if (!items.length) return "";
+      return `
+        <section class="storage-search-group">
+          <div class="storage-search-group-header">
+            <p class="eyebrow">${escapeHtml(zone.title)}</p>
+            <strong>${items.length} match${items.length === 1 ? "" : "es"}</strong>
+          </div>
+          ${renderZoneItems(zone, items)}
+        </section>
+      `;
+    }).join("");
+
+    document.querySelector("#inventoryGrid").innerHTML = `
+      <section class="storage-detail-page storage-search-page" data-storage-search>
+        <div class="storage-detail-nav">
+          <button class="ghost-button compact storage-back-button" type="button" data-inventory-clear-search>Clear search</button>
+          <span>All storage locations</span>
+        </div>
+        <header class="storage-detail-hero storage-detail-hero-search">
+          <div>
+            <p class="eyebrow">Inventory search</p>
+            <h3>${rows.length} match${rows.length === 1 ? "" : "es"}</h3>
+            <p>Showing every item that matches "${escapeHtml(searchLabel)}" across fridge, pantry, counter, and freezer.</p>
+          </div>
+          <div class="storage-detail-stats" aria-label="Search summary">
+            <article>
+              <span>Total</span>
+              <strong>${rows.length}</strong>
+            </article>
+            <article>
+              <span>Locations</span>
+              <strong>${zones.filter((zone) => rows.some((item) => zone.places.includes(normalizeStoragePlace(item.place)))).length}</strong>
+            </article>
+            <article>
+              <span>Urgent</span>
+              <strong>${rows.filter((item) => normalizeDays(item.days) <= 2).length}</strong>
+            </article>
+          </div>
+        </header>
+        <div class="storage-detail-content">
+          ${rows.length ? groups : `<p class="empty-state">No inventory items match "${escapeHtml(searchLabel)}".</p>`}
         </div>
       </section>
     `;
+    return;
+  }
+
+  const activeZone = findInventoryZone(state.activeInventoryZone);
+  if (activeZone) {
+    const activeItems = rows.filter((item) => activeZone.places.includes(normalizeStoragePlace(item.place)));
+    const urgentCount = activeItems.filter((item) => normalizeDays(item.days) <= 2).length;
+    const expiredCount = activeItems.filter((item) => normalizeDays(item.days) < 0).length;
+    const readyCount = Math.max(0, activeItems.length - urgentCount);
+    const placeSummary = activeZone.places.length > 1 ? activeZone.places.join(" + ") : activeZone.places[0];
+    document.querySelector("#inventoryGrid").innerHTML = `
+      <section class="storage-detail-page" data-storage-detail="${escapeHtml(activeZone.id)}">
+        <div class="storage-detail-nav">
+          <button class="ghost-button compact storage-back-button" type="button" data-storage-back>Back to inventory</button>
+          <span>${escapeHtml(placeSummary)}</span>
+        </div>
+        <header class="storage-detail-hero storage-detail-hero-${escapeHtml(activeZone.visual)}">
+          <div>
+            <p class="eyebrow">${escapeHtml(activeZone.title)}</p>
+            <h3>${activeItems.length} item${activeItems.length === 1 ? "" : "s"} inside</h3>
+            <p>${escapeHtml(activeZone.subtitle)}${search ? ` matching "${escapeHtml(state.search.trim())}"` : ""}</p>
+          </div>
+          <div class="storage-detail-stats" aria-label="Storage summary">
+            <article>
+              <span>Total</span>
+              <strong>${activeItems.length}</strong>
+            </article>
+            <article>
+              <span>Need attention</span>
+              <strong>${urgentCount}</strong>
+            </article>
+            <article>
+              <span>${expiredCount ? "Expired" : "Stable"}</span>
+              <strong>${expiredCount || readyCount}</strong>
+            </article>
+          </div>
+        </header>
+        <div class="storage-detail-content">
+          ${renderZoneItems(activeZone, activeItems)}
+        </div>
+      </section>
+    `;
+    return;
+  }
+
+  document.querySelector("#inventoryGrid").innerHTML = zones.map((zone) => {
+    const items = rows.filter((item) => zone.places.includes(normalizeStoragePlace(item.place)));
+    const urgentCount = items.filter((item) => normalizeDays(item.days) <= 2).length;
+    const isOpening = state.openInventoryZone === zone.id;
+    return `
+      <section class="storage-zone storage-zone-${zone.visual} ${isOpening ? "is-open" : ""}" data-storage-zone="${escapeHtml(zone.id)}">
+        <button class="storage-open-button" type="button" data-storage-open="${escapeHtml(zone.id)}" aria-label="Open ${escapeHtml(zone.title)} inventory">
+          ${renderStorageVisual(zone)}
+          <span class="storage-zone-copy">
+            <span class="eyebrow">${escapeHtml(zone.title)}</span>
+            <strong>${items.length} item${items.length === 1 ? "" : "s"}</strong>
+            <span>${escapeHtml(zone.subtitle)}</span>
+          </span>
+          <span class="storage-zone-meta">
+            <span>${urgentCount ? `${urgentCount} urgent` : "Stable"}</span>
+            <span class="storage-open-label">Open</span>
+          </span>
+        </button>
+      </section>
+    `;
   }).join("");
+}
+
+function setStorageZoneDomState(zoneElement, isOpen) {
+  if (!zoneElement) return;
+  const button = zoneElement.querySelector("[data-storage-open]");
+  const label = zoneElement.querySelector(".storage-open-label");
+  zoneElement.classList.toggle("is-open", isOpen);
+  if (button) button.disabled = isOpen;
+  if (label) label.textContent = isOpen ? "Opening" : "Open";
+}
+
+function animateStorageZone(zoneElement, isOpening) {
+  const gsapInstance = window.gsap;
+  if (!zoneElement || !gsapInstance) return;
+  const visual = zoneElement.querySelector(".storage-visual");
+  gsapInstance.killTweensOf([visual]);
+
+  if (isOpening) {
+    gsapInstance.fromTo(visual, { y: 0, scale: 1 }, {
+      y: -4,
+      scale: 1.015,
+      duration: 0.22,
+      ease: "power2.out",
+      yoyo: true,
+      repeat: 1
+    });
+  }
+}
+
+function openStorageZone(zoneId) {
+  if (!findInventoryZone(zoneId)) return;
+  state.openInventoryZone = zoneId;
+  document.querySelectorAll("[data-storage-zone]").forEach((zoneElement) => {
+    const isOpen = zoneElement.dataset.storageZone === zoneId;
+    setStorageZoneDomState(zoneElement, isOpen);
+    if (zoneElement.dataset.storageZone === zoneId) animateStorageZone(zoneElement, isOpen);
+  });
+
+  window.setTimeout(() => {
+    state.activeInventoryZone = zoneId;
+    state.openInventoryZone = null;
+    renderInventory();
+  }, 520);
+}
+
+function closeStorageDetail() {
+  state.activeInventoryZone = null;
+  state.openInventoryZone = null;
+  renderInventory();
+}
+
+function recipeDisplayTags(recipe) {
+  const preferences = state.currentUser?.preferences || DEFAULT_PREFERENCES;
+  const selectedDietTags = preferences.diet
+    .filter((tag) => (recipe.diet || []).includes(tag))
+    .map(formatPreference);
+  const selectedRestrictionTags = preferences.restriction
+    .filter((tag) => (recipe.restrictions || []).includes(tag))
+    .map(formatPreference);
+  const timeTags = (recipe.tags || []).filter((tag) => /\b\d+\s*min\b/i.test(tag));
+  const tags = [
+    formatPreference(recipe.cuisine),
+    ...timeTags,
+    ...selectedDietTags,
+    ...selectedRestrictionTags,
+    ...(recipe.tags || [])
+  ]
+    .filter((tag) => !["RecipeNLG local", "RecipeNLG", "TheMealDB", "Recipe source"].includes(tag));
+  const seen = new Set();
+  return tags.filter((tag) => {
+    const key = normalizeText(tag);
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 6);
+}
+
+function recipeIngredientSummary(recipe) {
+  return (recipe.ingredients || []).slice(0, 5).join(", ");
+}
+
+function renderRecipeDetail(recipe) {
+  if (!recipeModalContent || !recipe) return;
+
+  const ingredients = uniqueRecipeIngredients(recipe);
+  const coverage = recipeCoverage(recipe);
+  const missingIngredients = recipeIngredientsToBuy(recipe);
+  const recipeKeyValue = recipeKey(recipe);
+  const coverageLabel = coverage.total
+    ? `${coverage.ready}/${coverage.total} ready`
+    : "Ingredient list unavailable";
+  const actionLabel = missingIngredients.length
+    ? `Add ${missingIngredients.length} missing ingredient${missingIngredients.length === 1 ? "" : "s"}`
+    : coverage.missing === 0 && coverage.listed > 0
+      ? "Missing ingredients are already on list"
+      : "All ingredients covered";
+
+  recipeModalContent.innerHTML = `
+    <header class="recipe-detail-header">
+      <p class="eyebrow">${escapeHtml(formatPreference(recipe.cuisine))} recipe</p>
+      <h3 id="recipeModalTitle">${escapeHtml(recipe.title)}</h3>
+      <p class="muted-line">${escapeHtml(recipe.body)}</p>
+      <div class="recipe-detail-tags">
+        ${recipeDisplayTags(recipe).map((tag) => `<span>${escapeHtml(tag)}</span>`).join("")}
+      </div>
+    </header>
+
+    <div class="recipe-detail-meta" aria-label="Recipe summary">
+      <article>
+        <span>Time</span>
+        <strong>${escapeHtml(recipeTimeLabel(recipe))}</strong>
+      </article>
+      <article>
+        <span>Servings</span>
+        <strong>${escapeHtml(recipeServingsLabel(recipe))}</strong>
+      </article>
+      <article>
+        <span>Kitchen match</span>
+        <strong>${escapeHtml(coverageLabel)}</strong>
+      </article>
+    </div>
+
+    <div class="recipe-detail-body">
+      <section class="recipe-detail-section">
+        <h4>Ingredients</h4>
+        <ul class="ingredient-checklist">
+          ${ingredients.map((ingredient) => {
+            const ingredientState = recipeIngredientState(ingredient);
+            const canAddIngredient = ingredientState.status === "missing";
+            return `
+              <li>
+                <strong>${escapeHtml(ingredient)}</strong>
+                <span class="ingredient-meta">
+                  <span class="ingredient-status ${escapeHtml(ingredientState.status)}">${escapeHtml(ingredientState.label)}</span>
+                  ${canAddIngredient ? `
+                    <button class="ghost-button compact" type="button" data-recipe-ingredient="${escapeHtml(ingredient)}" data-recipe-key="${escapeHtml(recipeKeyValue)}">
+                      Add
+                    </button>
+                  ` : ""}
+                </span>
+              </li>
+            `;
+          }).join("") || `<li><strong>No ingredients listed</strong><span class="ingredient-status missing">Missing</span></li>`}
+        </ul>
+      </section>
+
+      <section class="recipe-detail-section">
+        <h4>Cooking instructions</h4>
+        <ol class="recipe-instructions">
+          ${recipeInstructions(recipe).map((step) => `<li>${escapeHtml(step)}</li>`).join("")}
+        </ol>
+      </section>
+    </div>
+
+    <div class="recipe-detail-actions">
+      <button class="ghost-button" type="button" data-recipe-close>Close</button>
+      <button class="primary-button" type="button" data-recipe-shopping="${escapeHtml(recipeKeyValue)}" ${missingIngredients.length ? "" : "disabled"}>
+        ${escapeHtml(actionLabel)}
+      </button>
+    </div>
+  `;
+}
+
+function addRecipeIngredientToShopping(key, ingredient) {
+  const recipe = findRecipeByKey(key);
+  if (!recipe) return;
+
+  const cleanIngredient = uniqueRecipeIngredients(recipe).find((entry) => normalizeText(entry) === normalizeText(ingredient));
+  if (!cleanIngredient) return;
+
+  if (hasInventoryItem(cleanIngredient)) {
+    NotificationSystem.notifyInfo(`${cleanIngredient} is already in your kitchen.`);
+    renderRecipeDetail(recipe);
+    return;
+  }
+  if (hasActiveShoppingItem(cleanIngredient)) {
+    NotificationSystem.notifyInfo(`${cleanIngredient} is already on your shopping list.`);
+    renderRecipeDetail(recipe);
+    return;
+  }
+
+  upsertShoppingItem({
+    id: crypto.randomUUID(),
+    item: cleanIngredient,
+    quantity: "1 item",
+    category: inferShoppingCategory(cleanIngredient),
+    source: recipe.title,
+    status: "need"
+  });
+
+  saveUserData();
+  renderAll();
+  renderRecipeDetail(findRecipeByKey(key) || recipe);
+  NotificationSystem.notifySuccess(`${cleanIngredient} added to the shopping list.`);
+}
+
+function openRecipeDetail(key, trigger = null) {
+  const recipe = findRecipeByKey(key);
+  if (!recipe || !recipeModal) return;
+  lastRecipeFocus = trigger || document.activeElement;
+  renderRecipeDetail(recipe);
+  recipeModal.classList.remove("is-hidden");
+  recipeModal.querySelector(".recipe-modal-close")?.focus();
+}
+
+function closeRecipeDetail() {
+  if (!recipeModal) return;
+  recipeModal.classList.add("is-hidden");
+  if (lastRecipeFocus?.isConnected && typeof lastRecipeFocus.focus === "function") {
+    lastRecipeFocus.focus();
+  }
+  lastRecipeFocus = null;
+}
+
+function addMissingRecipeIngredients(key) {
+  const recipe = findRecipeByKey(key);
+  if (!recipe) return;
+  const missingIngredients = recipeIngredientsToBuy(recipe);
+  if (!missingIngredients.length) {
+    NotificationSystem.notifyInfo("No missing ingredients to add for this recipe.");
+    renderRecipeDetail(recipe);
+    return;
+  }
+
+  missingIngredients.forEach((ingredient) => {
+    upsertShoppingItem({
+      id: crypto.randomUUID(),
+      item: ingredient,
+      quantity: "1 item",
+      category: inferShoppingCategory(ingredient),
+      source: recipe.title,
+      status: "need"
+    });
+  });
+
+  saveUserData();
+  renderAll();
+  renderRecipeDetail(findRecipeByKey(key) || recipe);
+  NotificationSystem.notifySuccess(`${missingIngredients.length} ingredient${missingIngredients.length === 1 ? "" : "s"} added to the shopping list.`);
 }
 
 
 function renderRecipes() {
   const recommendations = recommendedRecipes();
   document.querySelector("#recipePreferenceSummary").textContent = preferenceSummary();
-  document.querySelector("#recipeSourceSummary").textContent = `${state.recipeStatus} Unique recipes available: ${recipePool().length}.`;
-  document.querySelector("#recipeGrid").innerHTML = recommendations.map((recipe, index) => `
-    <article class="recipe-card ${index === 0 ? "is-best-match" : ""}">
-      <div>
-        <strong>${recipe.title}</strong>
-        <p>${recipe.body}</p>
-      </div>
-      <footer>
-        <span class="recipe-source">${recipe.source || "Recipe source"}</span>
-        <span>${formatPreference(recipe.cuisine)}</span>
-        ${recipe.tags.map((tag) => `<span>${tag}</span>`).join("")}
-      </footer>
-    </article>
-  `).join("") || `<p class="empty-state">No recipes match these preferences yet. Try relaxing one restriction in Settings.</p>`;
+  document.querySelector("#recipeSourceSummary").textContent =
+    recommendations.length
+      ? `Showing ${recommendations.length} recipes that best match your settings and kitchen.`
+      : "No recipe matches right now. Try relaxing one restriction in Settings.";
+  document.querySelector("#recipeGrid").innerHTML = recommendations.map((recipe, index) => {
+    const ingredients = recipeIngredientSummary(recipe);
+    const key = recipeKey(recipe);
+    return `
+      <article class="recipe-card ${index === 0 ? "is-best-match" : ""}" data-recipe-key="${escapeHtml(key)}">
+        <div>
+          <strong>${escapeHtml(recipe.title)}</strong>
+          <p>${escapeHtml(recipe.body)}</p>
+          ${ingredients ? `<p class="recipe-ingredients">Uses: ${escapeHtml(ingredients)}</p>` : ""}
+        </div>
+        <footer>
+          ${recipeDisplayTags(recipe).map((tag) => `<span>${escapeHtml(tag)}</span>`).join("")}
+        </footer>
+        <div class="recipe-card-actions">
+          <button class="ghost-button compact recipe-detail-button" type="button" data-recipe-open="${escapeHtml(key)}">
+            View details
+          </button>
+        </div>
+      </article>
+    `;
+  }).join("") || `<p class="empty-state">No recipes match these preferences yet. Try relaxing one restriction in Settings.</p>`;
 }
 
 function renderSettings() {
@@ -1180,23 +2133,26 @@ function renderShoppingList() {
   container.innerHTML = state.data.shoppingList.map((entry) => `
     <article class="shopping-row">
       <div>
-        <strong>${entry.item}</strong>
-        <p>${entry.quantity} · ${entry.category} · ${entry.source}</p>
+        <strong>${escapeHtml(entry.item)}</strong>
+        <p>${escapeHtml(entry.quantity)} · ${escapeHtml(entry.category)} · ${escapeHtml(entry.source)}</p>
       </div>
       <span class="row-actions">
-        <span class="shopping-status ${entry.status}">${shoppingStatusLabel(entry.status)}</span>
-        ${entry.status === "need" ? `<button type="button" data-shopping-action="bought" data-id="${entry.id}">Mark bought</button>` : ""}
-        <button type="button" data-shopping-action="remove" data-id="${entry.id}">Remove</button>
+        <span class="shopping-status ${escapeHtml(normalizeShoppingStatus(entry.status))}">${escapeHtml(shoppingStatusLabel(entry.status))}</span>
+        ${normalizeShoppingStatus(entry.status) === "need" ? `<button type="button" data-shopping-action="bought" data-id="${escapeHtml(entry.id)}">Mark bought</button>` : ""}
+        <button type="button" data-shopping-action="remove" data-id="${escapeHtml(entry.id)}">Remove</button>
       </span>
     </article>
   `).join("") || `<p class="empty-state">Your shopping list is empty. Build it from the meal plan or add an item manually.</p>`;
-  const phoneEntries = state.data.shoppingList.filter((entry) => entry.status !== "bought").slice(0, 3);
-  document.querySelector("#phoneShopping").innerHTML = phoneEntries.map((entry) => `
-    <article class="listing-row">
-      <strong>${entry.item}</strong>
-      <p>${entry.quantity} · ${shoppingStatusLabel(entry.status)}</p>
-    </article>
-  `).join("") || `<p class="empty-state">No shopping items yet.</p>`;
+  const phoneEntries = state.data.shoppingList.filter((entry) => normalizeShoppingStatus(entry.status) !== "bought").slice(0, 3);
+  const phoneShopping = document.querySelector("#phoneShopping");
+  if (phoneShopping) {
+    phoneShopping.innerHTML = phoneEntries.map((entry) => `
+      <article class="listing-row">
+        <strong>${escapeHtml(entry.item)}</strong>
+        <p>${escapeHtml(entry.quantity)} · ${escapeHtml(shoppingStatusLabel(entry.status))}</p>
+      </article>
+    `).join("") || `<p class="empty-state">No shopping items yet.</p>`;
+  }
 }
 
 function shoppingStatusLabel(status) {
@@ -1207,14 +2163,16 @@ function shoppingStatusLabel(status) {
 
 function renderPhonePreview() {
   const rows = sortedItems().slice(0, 3);
-  document.querySelector("#phoneItems").innerHTML = rows.map((item) => `
+  const phoneItems = document.querySelector("#phoneItems");
+  if (!phoneItems) return;
+  phoneItems.innerHTML = rows.map((item) => `
     <article class="phone-item">
-      <span class="color-dot" style="background:${item.color}" aria-hidden="true"></span>
+      <span class="color-dot" style="background:${safeColor(item.color)}" aria-hidden="true"></span>
       <div>
-        <strong>${item.name}</strong>
-        <p>${item.place}</p>
+        <strong>${escapeHtml(item.name)}</strong>
+        <p>${escapeHtml(item.place)}</p>
       </div>
-      <span class="day-count">${item.days}d</span>
+      <span class="day-count">${escapeHtml(formatDayBadge(item.days))}</span>
     </article>
   `).join("");
 }
@@ -1235,6 +2193,12 @@ function renderAll() {
 }
 
 function setView(view) {
+  const shouldResetInventoryDetail = view !== "inventory" && (state.activeInventoryZone || state.openInventoryZone);
+  if (shouldResetInventoryDetail) {
+    state.activeInventoryZone = null;
+    state.openInventoryZone = null;
+  }
+
   state.activeView = view;
   document.querySelector("#viewTitle").textContent = viewTitles[view];
   document.querySelectorAll("[data-view]").forEach((button) => {
@@ -1243,22 +2207,42 @@ function setView(view) {
   document.querySelectorAll("[data-view-panel]").forEach((panel) => {
     panel.classList.toggle("is-active", panel.dataset.viewPanel === view);
   });
+
+  if (shouldResetInventoryDetail || view === "inventory") {
+    renderInventory();
+  }
 }
 
 
 
 function addGrocery(form) {
   const data = new FormData(form);
-  const name = data.get("name").trim();
+  const name = String(data.get("name") || "").replace(/\s+/g, " ").trim();
+  const quantity = normalizeQuantityText(data.get("quantity"), "");
   const days = datePicker.getDays();
-  if (!name || days === null) return;
+  if (!name) {
+    NotificationSystem.notifyWarning("Enter an item name before adding it.");
+    return;
+  }
+  if (!quantity) {
+    NotificationSystem.notifyWarning("Enter a quantity greater than zero.");
+    return;
+  }
+  if (days === null) {
+    NotificationSystem.notifyWarning("Pick an expiry date before adding the item.");
+    return;
+  }
+  if (days < 0) {
+    NotificationSystem.notifyWarning("Expiry date cannot be in the past.");
+    return;
+  }
   state.data.items.push({
     id: crypto.randomUUID(),
     name,
-    place: data.get("place"),
-    quantity: data.get("quantity").trim(),
+    place: normalizeStoragePlace(data.get("place")),
+    quantity,
     days,
-    color: days <= 2 ? "#ee6d58" : "#1f8a5b"
+    color: days <= 2 ? URGENT_ITEM_COLOR : DEFAULT_ITEM_COLOR
   });
   form.reset();
   datePicker.reset(0);
@@ -1323,9 +2307,9 @@ async function scanReceiptWithOCR() {
       id: crypto.randomUUID(),
       name: item.name,
       place: "Fridge",
-      quantity: item.quantityText || "1 item",
+      quantity: normalizeQuantityText(item.quantityText),
       days: getSmartExpiryDays(item.name),
-      color: "#1f8a5b"
+      color: DEFAULT_ITEM_COLOR
     }));
 
     state.data.items.push(...inventoryItems);
@@ -1375,11 +2359,11 @@ function updateQuantityTextFromNumber(templateQuantityText, valueNumber) {
   // If we can't infer, fall back to "${valueNumber} units".
   const text = String(templateQuantityText || "").trim();
   const match = text.match(/\d+(?:[\.,]\d+)?/);
-  const unit = match ? text.replace(match[0], "").trim() : text;
+  const unit = formatQuantityUnitForValue(match ? text.replace(match[0], "").trim() : text, valueNumber);
   if (!unit) {
-    return `${valueNumber} units`;
+    return `${formatQuantityNumber(valueNumber)} units`;
   }
-  return `${valueNumber} ${unit}`.replace(/\s+/g, " ").trim();
+  return `${formatQuantityNumber(valueNumber)} ${unit}`.replace(/\s+/g, " ").trim();
 }
 
 function splitQuantityItem(item, partNumber) {
@@ -1398,17 +2382,63 @@ function splitQuantityItem(item, partNumber) {
   };
 }
 
+function getInventoryActionQuantity(item, actionLabel, qtyOverride) {
+  const total = quantityToNumber(item.quantity);
+  if (qtyOverride !== undefined && qtyOverride !== null) {
+    const overrideNumber = Number(qtyOverride);
+    return Number.isFinite(overrideNumber) && overrideNumber > 0 ? Math.min(overrideNumber, total) : null;
+  }
+  if (total <= 1) return total;
+
+  const answer = window.prompt(`Quantity to ${actionLabel} (available: ${item.quantity})`, formatQuantityNumber(total));
+  if (answer === null) return null;
+
+  const requested = Number.parseFloat(String(answer).replace(",", "."));
+  if (!Number.isFinite(requested) || requested <= 0) {
+    NotificationSystem.notifyWarning("Enter a quantity greater than zero.");
+    return null;
+  }
+  if (requested > total) {
+    NotificationSystem.notifyWarning(`You only have ${item.quantity}.`);
+    return null;
+  }
+  return requested;
+}
+
+function addSplitPortion(item, place, days, quantityText) {
+  const existing = state.data.items.find((entry) =>
+    normalizeStoragePlace(entry.place) === place &&
+    normalizeText(entry.name) === normalizeText(item.name) &&
+    normalizeDays(entry.days) === normalizeDays(days)
+  );
+  const usedQuantity = quantityToNumber(quantityText);
+  if (existing) {
+    const existingQty = quantityToNumber(existing.quantity);
+    existing.quantity = updateQuantityTextFromNumber(existing.quantity, existingQty + usedQuantity);
+    return;
+  }
+
+  state.data.items.push({
+    ...item,
+    id: crypto.randomUUID(),
+    place,
+    days,
+    quantity: quantityText
+  });
+}
+
 function handleInventoryAction(action, id, qtyOverride) {
   const item = state.data.items.find((entry) => entry.id === id);
   if (!item) return;
 
-  const expired = item.days < 0;
+  const itemDays = normalizeDays(item.days);
+  const expired = itemDays < 0;
 
-  const applyUsePart = (useAll) => {
-    const qtyTotal = quantityToNumber(item.quantity);
-    const usedQty = useAll ? qtyTotal : 1;
+  const applyUsePart = (quantity) => {
+    const usedQty = quantity ?? getInventoryActionQuantity(item, "use", qtyOverride);
+    if (usedQty === null) return false;
     const split = splitQuantityItem(item, usedQty);
-    if (split.used <= 0) return;
+    if (split.used <= 0) return false;
 
     // Remove current item, then either re-add the remaining portion (if any)
     state.data.items = state.data.items.filter((entry) => entry.id !== id);
@@ -1417,59 +2447,79 @@ function handleInventoryAction(action, id, qtyOverride) {
       state.data.items.push({
         ...item,
         id: crypto.randomUUID(),
+        days: itemDays,
         quantity: split.remainingText
       });
     }
 
     // Only count a successful "rescue" if the item was not already expired.
     if (!expired) {
-      state.data.savedKg += item.days <= 5 ? 0.4 : 0.2;
-      state.data.rescuedItems += split.used;
+      state.data.savedKg = nonNegativeNumber(state.data.savedKg) + (itemDays <= 5 ? 0.4 : 0.2) * split.used;
+      state.data.rescuedItems = nonNegativeNumber(state.data.rescuedItems) + split.used;
       NotificationSystem.notifySuccess(`${item.name} used (${split.used}×). Impact updated.`);
     } else {
       NotificationSystem.notifySuccess(`${item.name} discarded (already expired).`);
     }
+    return true;
   };
 
-  const applyFreezePart = (freezeAll) => {
-    const qtyTotal = quantityToNumber(item.quantity);
-    const freezeQty = freezeAll ? qtyTotal : 1;
+  const applyFreezePart = (quantity) => {
+    if (normalizeStoragePlace(item.place) === "Freezer") {
+      NotificationSystem.notifyInfo(`${item.name} is already in the freezer.`);
+      return false;
+    }
+    const freezeQty = quantity ?? getInventoryActionQuantity(item, "freeze", qtyOverride);
+    if (freezeQty === null) return false;
     const split = splitQuantityItem(item, freezeQty);
-    if (split.used <= 0) return;
+    if (split.used <= 0) return false;
 
     // Remove current item, re-add remaining portion (if any)
     state.data.items = state.data.items.filter((entry) => entry.id !== id);
 
-    // Frozen processed portion: merge with existing Freezer entry of same name + days, or create new
-    const frozenDays = item.days + 21;
-    const existingFrozen = state.data.items.find(
-      (entry) => entry.place === "Freezer" &&
-        normalizeText(entry.name) === normalizeText(item.name) &&
-        entry.days === frozenDays
-    );
-    if (existingFrozen) {
-      const existingQty = quantityToNumber(existingFrozen.quantity);
-      existingFrozen.quantity = updateQuantityTextFromNumber(existingFrozen.quantity, existingQty + split.used);
-    } else {
-      state.data.items.push({
-        ...item,
-        id: crypto.randomUUID(),
-        place: "Freezer",
-        days: frozenDays,
-        quantity: split.usedText
-      });
-    }
+    const frozenDays = itemDays + 21;
+    addSplitPortion(item, "Freezer", frozenDays, split.usedText);
 
     // Remaining portion stays where it was (original place + original days)
     if (split.remaining > 0) {
       state.data.items.push({
         ...item,
         id: crypto.randomUUID(),
+        days: itemDays,
         quantity: split.remainingText
       });
     }
 
     NotificationSystem.notifySuccess(`${item.name} moved to freezer (${split.used}×).`);
+    return true;
+  };
+
+  const applyMoveToFridgePart = (quantity) => {
+    if (normalizeStoragePlace(item.place) === "Fridge") {
+      NotificationSystem.notifyInfo(`${item.name} is already in the fridge.`);
+      return false;
+    }
+    const moveQty = quantity ?? getInventoryActionQuantity(item, "move to the fridge", qtyOverride);
+    if (moveQty === null) return false;
+    const split = splitQuantityItem(item, moveQty);
+    if (split.used <= 0) return false;
+
+    state.data.items = state.data.items.filter((entry) => entry.id !== id);
+    const fridgeDays = normalizeStoragePlace(item.place) === "Freezer"
+      ? Math.min(itemDays, getSmartExpiryDays(item.name))
+      : itemDays;
+    addSplitPortion(item, "Fridge", fridgeDays, split.usedText);
+
+    if (split.remaining > 0) {
+      state.data.items.push({
+        ...item,
+        id: crypto.randomUUID(),
+        days: itemDays,
+        quantity: split.remainingText
+      });
+    }
+
+    NotificationSystem.notifySuccess(`${item.name} moved to fridge (${split.used}×).`);
+    return true;
   };
 
   const applyExpirePart = (expireAll) => {
@@ -1486,11 +2536,11 @@ function handleInventoryAction(action, id, qtyOverride) {
         id: crypto.randomUUID(),
         quantity: split.remainingText,
         // keep remaining portion as-is (it may still be expired already); the action is per-part
-        days: item.days
+        days: itemDays
       });
     }
 
-    state.data.expiredRemovedCount = (state.data.expiredRemovedCount ?? 0) + split.used;
+    state.data.expiredRemovedCount = nonNegativeNumber(state.data.expiredRemovedCount) + split.used;
     state.data.lastExpiredDate = new Date().toISOString();
     NotificationSystem.notifyInfo(`${item.name} marked expired (${split.used}×).`);
   };
@@ -1508,25 +2558,34 @@ function handleInventoryAction(action, id, qtyOverride) {
         ...item,
         id: crypto.randomUUID(),
         quantity: split.remainingText,
-        days: item.days
+        days: itemDays
       });
     }
 
     // Keep impact counter consistent with existing “remove” behavior for expired items.
-    state.data.expiredRemovedCount = (state.data.expiredRemovedCount ?? 0) + split.used;
+    state.data.expiredRemovedCount = nonNegativeNumber(state.data.expiredRemovedCount) + split.used;
     NotificationSystem.notifyInfo(`${item.name} removed from the inventory (${split.used}×).`);
   };
 
-  if (action === "use-one") applyUsePart(false);
-  if (action === "use-all") applyUsePart(true);
+  let changed = false;
+  if (action === "use") changed = applyUsePart();
+  if (action === "freeze") changed = applyFreezePart();
+  if (action === "move-fridge") changed = applyMoveToFridgePart();
+  if (action === "remove") {
+    applyRemovePart(true);
+    changed = true;
+  }
+  if (action === "use-one") changed = applyUsePart(1);
+  if (action === "use-all") changed = applyUsePart(quantityToNumber(item.quantity));
 
-  if (action === "freeze-one") applyFreezePart(false);
-  if (action === "freeze-all") applyFreezePart(true);
+  if (action === "freeze-one") changed = applyFreezePart(1);
+  if (action === "freeze-all") changed = applyFreezePart(quantityToNumber(item.quantity));
   if (action === "expire-one") applyExpirePart(false);
   if (action === "expire-all") applyExpirePart(true);
   if (action === "remove-one") applyRemovePart(false);
   if (action === "remove-all") applyRemovePart(true);
 
+  if (!changed && !["expire-one", "expire-all", "remove-one", "remove-all"].includes(action)) return;
   saveUserData();
   renderAll();
 }
@@ -1535,13 +2594,22 @@ function handleInventoryAction(action, id, qtyOverride) {
 
 function addShoppingItem(form) {
   const data = new FormData(form);
-  const item = data.get("item").trim();
+  const item = String(data.get("item") || "").replace(/\s+/g, " ").trim();
+  const quantity = normalizeQuantityText(data.get("quantity"), "");
+  if (!item) {
+    NotificationSystem.notifyWarning("Enter an item name before adding it to the list.");
+    return;
+  }
+  if (!quantity) {
+    NotificationSystem.notifyWarning("Enter a shopping quantity greater than zero.");
+    return;
+  }
   const exists = hasInventoryItem(item);
   upsertShoppingItem({
     id: crypto.randomUUID(),
     item,
-    quantity: data.get("quantity").trim(),
-    category: data.get("category"),
+    quantity,
+    category: normalizeShoppingCategory(data.get("category")),
     source: exists ? "Already in inventory" : "Manual",
     status: exists ? "have" : "need"
   });
@@ -1555,6 +2623,7 @@ function addShoppingItem(form) {
 
 function hasInventoryItem(name) {
   const needle = normalizeText(name);
+  if (!needle) return false;
   return state.data.items.some((item) => {
     const haystack = normalizeText(item.name);
     return haystack === needle || haystack.includes(needle) || needle.includes(haystack);
@@ -1563,15 +2632,17 @@ function hasInventoryItem(name) {
 
 function upsertShoppingItem(entry) {
   const key = normalizeText(entry.item);
-  const existing = state.data.shoppingList.find((item) => normalizeText(item.item) === key && item.status !== "bought");
+  if (!key) return;
+  const existing = state.data.shoppingList.find((item) => normalizeText(item.item) === key && normalizeShoppingStatus(item.status) !== "bought");
   if (existing) {
-    existing.quantity = entry.quantity || existing.quantity;
-    existing.category = entry.category || existing.category;
+    existing.quantity = normalizeQuantityText(entry.quantity, existing.quantity);
+    existing.category = normalizeShoppingCategory(entry.category || existing.category);
     existing.source = existing.source.includes(entry.source) ? existing.source : `${existing.source}, ${entry.source}`;
-    existing.status = existing.status === "have" ? "have" : entry.status;
+    existing.status = normalizeShoppingStatus(existing.status) === "have" ? "have" : normalizeShoppingStatus(entry.status);
     return;
   }
-  state.data.shoppingList.unshift(entry);
+  const normalizedEntry = normalizeShoppingEntry(entry);
+  if (normalizedEntry) state.data.shoppingList.unshift(normalizedEntry);
 }
 
 function buildShoppingListFromMealPlan() {
@@ -1601,9 +2672,26 @@ function buildShoppingListFromMealPlan() {
 
 function inferShoppingCategory(name) {
   const normalized = normalizeText(name);
-  if (["spinach", "tomato", "tomatoes", "carrot", "carrots", "basil", "ginger", "mushrooms"].some((word) => normalized.includes(word))) return "Produce";
-  if (["milk", "yogurt", "mozzarella", "egg", "eggs"].some((word) => normalized.includes(word))) return "Dairy";
-  if (["lentils", "pasta", "rice", "bread", "chickpeas"].some((word) => normalized.includes(word))) return "Pantry";
+  const hasAny = (words) => words.some((word) => normalized.includes(word));
+  if (hasAny(["frozen", "ice cream"])) return "Frozen";
+  if (hasAny([
+    "apple", "avocado", "banana", "basil", "broccoli", "cabbage", "carrot", "cauliflower", "celery",
+    "cilantro", "cucumber", "eggplant", "garlic", "ginger", "greens", "herbs", "kale", "leek", "lemon",
+    "lettuce", "lime", "mushroom", "onion", "parsley", "pea", "pepper", "potato", "pumpkin", "spinach",
+    "squash", "tomato", "zucchini"
+  ])) return "Produce";
+  if (hasAny([
+    "beef", "chicken", "cod", "egg", "eggs", "fish", "ham", "lentils", "pork", "salmon", "sardines",
+    "sausage", "shrimp", "tempeh", "tofu", "tuna", "turkey"
+  ])) return "Protein";
+  if (hasAny([
+    "butter", "cheddar", "cheese", "cream", "feta", "greek yogurt", "milk", "mozzarella", "parmesan",
+    "ricotta", "yogurt"
+  ])) return "Dairy";
+  if (hasAny([
+    "bagel", "beans", "bread", "chickpeas", "coconut milk", "couscous", "flour", "lentil", "noodle",
+    "oats", "oil", "pasta", "quinoa", "rice", "sauce", "tortilla", "vinegar"
+  ])) return "Pantry";
   return "Other";
 }
 
@@ -1617,13 +2705,15 @@ function handleShoppingAction(action, id) {
   if (action === "bought") {
     entry.status = "bought";
     if (!hasInventoryItem(entry.item)) {
+      const category = normalizeShoppingCategory(entry.category);
+      const days = getSmartExpiryDays(entry.item);
       state.data.items.push({
         id: crypto.randomUUID(),
         name: entry.item,
-        place: entry.category === "Frozen" ? "Freezer" : entry.category === "Pantry" ? "Pantry" : "Fridge",
-        quantity: entry.quantity,
-        days: 7,
-        color: "#1f8a5b"
+        place: category === "Frozen" ? "Freezer" : category === "Pantry" ? "Pantry" : "Fridge",
+        quantity: normalizeQuantityText(entry.quantity),
+        days,
+        color: days <= 2 ? URGENT_ITEM_COLOR : DEFAULT_ITEM_COLOR
       });
     }
     showToast(`${entry.item} marked bought and added to inventory.`);
@@ -1815,13 +2905,13 @@ function parseCsvRows(text, limit = 500) {
   return rows;
 }
 // Notification bell button
-document.querySelector("#notificationBell").addEventListener("click", () => {
-  const unread = NotificationSystem.getUnreadNotifications();
-  if (unread.length > 0) {
-    NotificationSystem.markAllAsRead();
-    NotificationSystem.updateBadge();
-  }
-});
+function clearVisibleNotifications() {
+  NotificationSystem.markAllAsRead();
+  NotificationSystem.updateBadge();
+  NotificationSystem.renderNotifications();
+}
+document.querySelector("#notificationBell").addEventListener("pointerdown", clearVisibleNotifications);
+document.querySelector("#notificationBell").addEventListener("click", clearVisibleNotifications);
 document.querySelector("#showLogin").addEventListener("click", () => setAuthMode("login"));
 document.querySelector("#showSignup").addEventListener("click", () => setAuthMode("signup"));
 document.querySelector("#fillDemo").addEventListener("click", () => {
@@ -1833,7 +2923,9 @@ loginForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const users = loadUsers();
   const data = new FormData(loginForm);
-  const user = users.find((entry) => entry.email === data.get("email") && entry.password === data.get("password"));
+  const email = String(data.get("email") || "").trim().toLowerCase();
+  const password = String(data.get("password") || "");
+  const user = users.find((entry) => entry.email === email && entry.password === password);
   if (!user) {
     authMessage.textContent = "Email or password is incorrect.";
     return;
@@ -1845,15 +2937,21 @@ signupForm.addEventListener("submit", (event) => {
   event.preventDefault();
   const users = loadUsers();
   const data = new FormData(signupForm);
+  const name = String(data.get("name") || "").replace(/\s+/g, " ").trim();
   const email = data.get("email").trim().toLowerCase();
+  const password = String(data.get("password") || "");
+  if (!name || !email || password.length < 8) {
+    authMessage.textContent = "Enter a name, a valid email, and a password with at least 8 characters.";
+    return;
+  }
   if (users.some((user) => user.email === email)) {
     authMessage.textContent = "An account already exists for this email.";
     return;
   }
   const user = {
-    name: data.get("name").trim(),
+    name,
     email,
-    password: data.get("password"),
+    password,
     preferences: collectPreferences(signupForm)
   };
   users.push(user);
@@ -1872,23 +2970,81 @@ document.querySelector("#groceryForm").addEventListener("submit", (event) => {
 });
 document.querySelector("#scanReceipt").addEventListener("click", scanReceiptWithOCR);
 document.querySelector("#generatePlan").addEventListener("click", generateMealPlan);
-document.querySelector("#refreshRecipes").addEventListener("click", generateMealPlan);
-document.querySelector("#syncMealDb").addEventListener("click", syncTheMealDb);
-document.querySelector("#recipeNlgImport").addEventListener("change", (event) => {
+document.querySelector("#refreshRecipes")?.addEventListener("click", generateMealPlan);
+document.querySelector("#syncMealDb")?.addEventListener("click", syncTheMealDb);
+document.querySelector("#recipeNlgImport")?.addEventListener("change", (event) => {
   importRecipeNlgCsv(event.target.files[0]);
   event.target.value = "";
 });
 document.querySelector("#inventorySearch").addEventListener("input", (event) => {
   state.search = event.target.value;
+  state.activeInventoryZone = null;
+  state.openInventoryZone = null;
   renderInventory();
 });
 document.querySelector("#inventoryGrid").addEventListener("click", (event) => {
+  if (event.target.closest("[data-inventory-clear-search]")) {
+    state.search = "";
+    state.activeInventoryZone = null;
+    state.openInventoryZone = null;
+    document.querySelector("#inventorySearch").value = "";
+    renderInventory();
+    return;
+  }
+
+  if (event.target.closest("[data-storage-back]")) {
+    closeStorageDetail();
+    return;
+  }
+
   const button = event.target.closest("[data-action]");
-  if (!button) return;
+  if (button) {
+    handleInventoryAction(button.dataset.action, button.dataset.id);
+    return;
+  }
 
-  // Legacy bulk-action UI removed; actions are now direct (use-one/use-all/etc).
-
-  handleInventoryAction(button.dataset.action, button.dataset.id);
+  const storageButton = event.target.closest("[data-storage-open]");
+  if (storageButton) {
+    openStorageZone(storageButton.dataset.storageOpen);
+  }
+});
+document.querySelector("#recipeGrid").addEventListener("click", (event) => {
+  const openButton = event.target.closest("[data-recipe-open]");
+  if (openButton) {
+    openRecipeDetail(openButton.dataset.recipeOpen, openButton);
+    return;
+  }
+  const card = event.target.closest("[data-recipe-key]");
+  if (!card) return;
+  openRecipeDetail(card.dataset.recipeKey, card);
+});
+document.querySelector("#recipeGrid").addEventListener("keydown", (event) => {
+  if (!["Enter", " "].includes(event.key)) return;
+  if (event.target.closest("[data-recipe-open]")) return;
+  const card = event.target.closest("[data-recipe-key]");
+  if (!card) return;
+  event.preventDefault();
+  openRecipeDetail(card.dataset.recipeKey, card);
+});
+recipeModal?.addEventListener("click", (event) => {
+  const ingredientButton = event.target.closest("[data-recipe-ingredient]");
+  if (ingredientButton) {
+    addRecipeIngredientToShopping(ingredientButton.dataset.recipeKey, ingredientButton.dataset.recipeIngredient);
+    return;
+  }
+  const shoppingButton = event.target.closest("[data-recipe-shopping]");
+  if (shoppingButton) {
+    addMissingRecipeIngredients(shoppingButton.dataset.recipeShopping);
+    return;
+  }
+  if (event.target.closest("[data-recipe-close]")) {
+    closeRecipeDetail();
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && recipeModal && !recipeModal.classList.contains("is-hidden")) {
+    closeRecipeDetail();
+  }
 });
 document.querySelector("#shoppingForm").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -8,8 +8,8 @@
     <meta http-equiv="Expires" content="0" />
     <title>fresh AI</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="styles.css?v=20260506-redesign-2" />
-    <link rel="stylesheet" href="notification-styles.css" />
+    <link rel="stylesheet" href="styles.css?v=20260527-storage-title-sizing" />
+    <link rel="stylesheet" href="notification-styles.css?v=20260527-notification-stack-polish" />
   </head>
   <body>
     <main>
@@ -91,6 +91,8 @@
                   <label class="check-option"><input type="checkbox" name="diet" value="vegetarian" /> Vegetarian</label>
                   <label class="check-option"><input type="checkbox" name="diet" value="high-protein" /> High protein</label>
                   <label class="check-option"><input type="checkbox" name="diet" value="gluten-free" /> Gluten-free</label>
+                  <label class="check-option"><input type="checkbox" name="diet" value="low-cost" /> Low cost</label>
+                  <label class="check-option"><input type="checkbox" name="diet" value="quick" /> Quick meals</label>
                 </div>
                 <div class="preference-group">
                   <span>Cuisines</span>
@@ -99,6 +101,12 @@
                   <label class="check-option"><input type="checkbox" name="cuisine" value="italian" /> Italian</label>
                   <label class="check-option"><input type="checkbox" name="cuisine" value="mexican" /> Mexican</label>
                   <label class="check-option"><input type="checkbox" name="cuisine" value="indian" /> Indian</label>
+                  <label class="check-option"><input type="checkbox" name="cuisine" value="american" /> American</label>
+                </div>
+                <div class="preference-group">
+                  <span>Restrictions</span>
+                  <label class="check-option"><input type="checkbox" name="restriction" value="dairy-free" /> Dairy-free</label>
+                  <label class="check-option"><input type="checkbox" name="restriction" value="nut-free" /> Nut-free</label>
                 </div>
               </fieldset>
               <button class="primary-button" type="submit">Create account</button>
@@ -274,16 +282,8 @@
                 <div>
                   <p class="eyebrow">Personalized AI</p>
                   <h3>Recipes from your kitchen</h3>
-                  <p class="muted-line" id="recipePreferenceSummary">Recommendations use your saved preferences.</p>
-                  <p class="muted-line" id="recipeSourceSummary">Sources: Local RecipeNLG subset and TheMealDB.</p>
-                </div>
-                <div class="header-actions">
-                  <button class="ghost-button" type="button" id="syncMealDb">Fetch TheMealDB</button>
-                  <label class="file-button">
-                    Import RecipeNLG CSV
-                    <input type="file" id="recipeNlgImport" accept=".csv,text/csv" />
-                  </label>
-                  <button class="primary-button" type="button" id="refreshRecipes">Refresh recipes</button>
+                  <p class="muted-line" id="recipePreferenceSummary">Recommendations use your saved preferences and available ingredients.</p>
+                  <p class="muted-line" id="recipeSourceSummary">Showing your best recipe matches.</p>
                 </div>
               </div>
               <div id="recipeGrid" class="recipe-grid"></div>
@@ -451,10 +451,19 @@
       </section>
     </main>
 
+    <div class="recipe-modal is-hidden" id="recipeModal" role="dialog" aria-modal="true" aria-labelledby="recipeModalTitle">
+      <button class="recipe-modal-backdrop" type="button" data-recipe-close aria-label="Close recipe details"></button>
+      <article class="recipe-detail-panel">
+        <button class="recipe-modal-close" type="button" data-recipe-close aria-label="Close recipe details">Close</button>
+        <div id="recipeModalContent"></div>
+      </article>
+    </div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <input type="file" id="receiptFileInput" accept="image/jpeg,image/png,image/jpg" style="display: none;" />
     <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-    <script src="notification-system.js"></script>
-    <script src="app.js"></script>
+    <script async src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+    <script src="notification-system.js?v=20260527-notification-stack-polish"></script>
+    <script src="app.js?v=20260527-recipe-tag-priority"></script>
   </body>
 </html>

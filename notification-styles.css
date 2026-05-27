@@ -23,13 +23,43 @@
   border-radius: 8px;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
   animation: slideInRight 0.3s ease-out;
-  pointer-events: auto;
   font-size: 14px;
   line-height: 1.4;
   transition: all 0.3s ease;
   background: #ffffff;
   border-left: 4px solid #999;
   color: #333;
+  pointer-events: none;
+}
+
+.notification-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.notification-clear-all {
+  min-height: 30px;
+  padding: 6px 10px;
+  border: 1px solid rgba(20, 25, 21, 0.14);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #333;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: auto;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.notification-clear-all:hover {
+  border-color: rgba(20, 25, 21, 0.24);
+  background: #ffffff;
+}
+
+.notification-clear-all:active {
+  transform: scale(0.97);
 }
 
 /* Notification Types */
@@ -137,6 +167,7 @@
   justify-content: center;
   border-radius: 4px;
   opacity: 0.7;
+  pointer-events: auto;
 }
 
 .notification-close:hover {
@@ -247,7 +278,7 @@
 /* Mobile Responsive */
 @media (max-width: 640px) {
   #notificationContainer {
-    top: 70px;
+    top: 112px;
     right: 8px;
     left: 8px;
     max-width: 100%;
@@ -257,6 +288,10 @@
     font-size: 13px;
     padding: 12px 14px;
     gap: 10px;
+  }
+
+  .notification-toolbar {
+    justify-content: center;
   }
 
   .notification-icon {
@@ -278,6 +313,16 @@
 
 /* Dark Mode Support (Optional) */
 @media (prefers-color-scheme: dark) {
+  .notification-clear-all {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: rgba(42, 42, 42, 0.92);
+    color: #f0f0f0;
+  }
+
+  .notification-clear-all:hover {
+    background: #333;
+  }
+
   .notification {
     background: #2a2a2a;
     color: #f0f0f0;
