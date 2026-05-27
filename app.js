@@ -2251,13 +2251,29 @@ function addGrocery(form) {
   NotificationSystem.notifySuccess(`${name} added to inventory.`);
 }
 
-async function scanReceiptWithOCR() {
+function fileToBase64Payload(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      const result = String(reader.result || "");
+      const match = result.match(/^data:(.+);base64,(.+)$/);
+      if (!match) {
+        reject(new Error("Could not read the receipt image."));
+        return;
+      }
+      resolve({
+        mimeType: match[1],
+        data: match[2]
+      });
+    });
+    reader.addEventListener("error", () => reject(new Error("Could not read the receipt image.")));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function scanReceiptWithGemini() {
   if (!receiptFileInput) {
     showToast("Receipt upload is not available right now.");
-    return;
-  }
-  if (!window.Tesseract?.recognize) {
-    showToast("OCR is not available right now.");
     return;
   }
 
@@ -2275,50 +2291,65 @@ async function scanReceiptWithOCR() {
     showToast("Please select a JPG or PNG receipt image.");
     return;
   }
+  if (file.size > 10 * 1024 * 1024) {
+    showToast("Receipt image is too large. Use an image under 10 MB.");
+    return;
+  }
 
-  showToast("Processing receipt with OCR...");
+  showToast("Scanning receipt with Gemini...");
 
   try {
-    let lastProgressBucket = 0;
-    const result = await window.Tesseract.recognize(file, "spa", {
-      logger: (message) => {
-        if (message.status !== "recognizing text" || typeof message.progress !== "number") return;
-        const bucket = Math.min(100, Math.floor(message.progress * 5) * 20);
-        if (bucket >= 20 && bucket !== lastProgressBucket) {
-          lastProgressBucket = bucket;
-          showToast(`OCR: ${bucket}%`);
-        }
-      }
+    const image = await fileToBase64Payload(file);
+    const response = await fetch("/api/scan-receipt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ image })
     });
 
-    const rawText = result?.data?.text?.trim();
-    if (!rawText) {
-      showToast("No text found. Try a clearer image.");
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch (error) {
+      payload = null;
+    }
+
+    if (!response.ok) {
+      const message = payload?.error || "Gemini receipt scan failed.";
+      showToast(message);
       return;
     }
 
-    const parsedItems = mercadonaReceiptParser.parseReceipt(rawText);
+    const parsedItems = Array.isArray(payload?.result?.items) ? payload.result.items : [];
     if (!parsedItems.length) {
-      showToast("Could not extract items. The receipt format might be different.");
+      showToast("Gemini could not extract food items. Try a clearer receipt photo.");
       return;
     }
 
-    const inventoryItems = parsedItems.map((item) => ({
-      id: crypto.randomUUID(),
-      name: item.name,
-      place: "Fridge",
-      quantity: normalizeQuantityText(item.quantityText),
-      days: getSmartExpiryDays(item.name),
-      color: DEFAULT_ITEM_COLOR
-    }));
+    const inventoryItems = parsedItems.map((item) => {
+      const name = String(item.name || item.rawText || "Receipt item").trim();
+      const hasModelExpiry = item.expiryDays !== null && item.expiryDays !== undefined && item.expiryDays !== "";
+      const days = Math.max(0, hasModelExpiry ? normalizeDays(item.expiryDays, getSmartExpiryDays(name)) : getSmartExpiryDays(name));
+      return {
+        id: crypto.randomUUID(),
+        name,
+        place: normalizeStoragePlace(item.storagePlace),
+        quantity: normalizeQuantityText(item.quantityText),
+        days,
+        color: days <= 2 ? URGENT_ITEM_COLOR : DEFAULT_ITEM_COLOR
+      };
+    });
 
     state.data.items.push(...inventoryItems);
     saveUserData();
     renderAll();
-    showToast(`✅ Added ${inventoryItems.length} item${inventoryItems.length === 1 ? "" : "s"} from receipt to inventory`);
+    const fallbackLabel = payload.fallbackToPro ? " using Gemini Pro fallback" : "";
+    showToast(`Added ${inventoryItems.length} item${inventoryItems.length === 1 ? "" : "s"} from receipt${fallbackLabel}.`);
+    if (payload.fallbackError && window.NotificationSystem?.notifyWarning) {
+      NotificationSystem.notifyWarning(`Gemini Pro fallback failed, so the app used ${payload.modelUsed}.`);
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error || "Unknown error");
-    showToast(`OCR failed: ${message}`);
+    showToast(`Receipt scan failed: ${message}`);
   }
 }
 function scanReceipt() {
@@ -2968,7 +2999,7 @@ document.querySelector("#groceryForm").addEventListener("submit", (event) => {
   event.preventDefault();
   addGrocery(event.currentTarget);
 });
-document.querySelector("#scanReceipt").addEventListener("click", scanReceiptWithOCR);
+document.querySelector("#scanReceipt").addEventListener("click", scanReceiptWithGemini);
 document.querySelector("#generatePlan").addEventListener("click", generateMealPlan);
 document.querySelector("#refreshRecipes")?.addEventListener("click", generateMealPlan);
 document.querySelector("#syncMealDb")?.addEventListener("click", syncTheMealDb);
