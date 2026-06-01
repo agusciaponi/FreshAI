@@ -24,3 +24,7 @@ Recipe sources:
 - TheMealDB is fetched live with its free educational test API key `1`.
 - RecipeNLG is represented by a local RecipeNLG-compatible subset and supports importing a filtered `.csv` under 15 MB from the Recipes screen.
 - Recipes are de-duplicated by normalized title before recommendations are ranked against inventory and user preferences.
+
+
+[FreshAI_presentation.pdf](https://github.com/user-attachments/files/28473498/FreshAI_presentation.pdf)
+
