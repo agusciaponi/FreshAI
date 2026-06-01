@@ -25,6 +25,5 @@ Recipe sources:
 - RecipeNLG is represented by a local RecipeNLG-compatible subset and supports importing a filtered `.csv` under 15 MB from the Recipes screen.
 - Recipes are de-duplicated by normalized title before recommendations are ranked against inventory and user preferences.
 
-
-[Fresh AI presentacion.pdf](https://github.com/user-attachments/files/28473859/Fresh.AI.presentacion.pdf)
+[Fresh AI presentacion.pdf](https://github.com/user-attachments/files/28474770/Fresh.AI.presentacion.pdf)
 
