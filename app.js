@@ -1016,7 +1016,7 @@ function migrateUserData(data) {
     .map((recipe) => normalizeRecipeRecord(recipe, "TheMealDB"))
     .filter(Boolean);
   migrated.savedKg = nonNegativeNumber(migrated.savedKg, 0);
-  migrated.rescuedItems = nonNegativeNumber(migrated.rescuedItems, 0);
+  migrated.rescuedItems = Math.ceil(nonNegativeNumber(migrated.rescuedItems, 0));
   migrated.expiredRemovedCount = migrated.expiredRemovedCount === undefined
     ? migrated.items.filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityToNumber(item.quantity), 0)
     : nonNegativeNumber(migrated.expiredRemovedCount, 0);
@@ -2486,7 +2486,7 @@ function handleInventoryAction(action, id, qtyOverride) {
     // Only count a successful "rescue" if the item was not already expired.
     if (!expired) {
       state.data.savedKg = nonNegativeNumber(state.data.savedKg) + (itemDays <= 5 ? 0.4 : 0.2) * split.used;
-      state.data.rescuedItems = nonNegativeNumber(state.data.rescuedItems) + split.used;
+      state.data.rescuedItems = nonNegativeNumber(state.data.rescuedItems) + Math.ceil(split.used);
       NotificationSystem.notifySuccess(`${item.name} used (${split.used}×). Impact updated.`);
     } else {
       NotificationSystem.notifySuccess(`${item.name} discarded (already expired).`);
