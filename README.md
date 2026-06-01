@@ -26,5 +26,5 @@ Recipe sources:
 - Recipes are de-duplicated by normalized title before recommendations are ranked against inventory and user preferences.
 
 
-[FreshAI_presentation.pdf](https://github.com/user-attachments/files/28473498/FreshAI_presentation.pdf)
+[Fresh AI presentacion.pdf](https://github.com/user-attachments/files/28473859/Fresh.AI.presentacion.pdf)
 
