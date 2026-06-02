@@ -8,8 +8,8 @@
     <meta http-equiv="Expires" content="0" />
     <title>fresh AI</title>
     <link rel="icon" href="data:," />
-    <link rel="stylesheet" href="styles.css?v=20260506-redesign-2" />
-    <link rel="stylesheet" href="notification-styles.css" />
+    <link rel="stylesheet" href="styles.css?v=20260527-storage-title-sizing" />
+    <link rel="stylesheet" href="notification-styles.css?v=20260527-notification-stack-polish" />
   </head>
   <body>
     <main>
@@ -91,6 +91,8 @@
                   <label class="check-option"><input type="checkbox" name="diet" value="vegetarian" /> Vegetarian</label>
                   <label class="check-option"><input type="checkbox" name="diet" value="high-protein" /> High protein</label>
                   <label class="check-option"><input type="checkbox" name="diet" value="gluten-free" /> Gluten-free</label>
+                  <label class="check-option"><input type="checkbox" name="diet" value="low-cost" /> Low cost</label>
+                  <label class="check-option"><input type="checkbox" name="diet" value="quick" /> Quick meals</label>
                 </div>
                 <div class="preference-group">
                   <span>Cuisines</span>
@@ -99,6 +101,12 @@
                   <label class="check-option"><input type="checkbox" name="cuisine" value="italian" /> Italian</label>
                   <label class="check-option"><input type="checkbox" name="cuisine" value="mexican" /> Mexican</label>
                   <label class="check-option"><input type="checkbox" name="cuisine" value="indian" /> Indian</label>
+                  <label class="check-option"><input type="checkbox" name="cuisine" value="american" /> American</label>
+                </div>
+                <div class="preference-group">
+                  <span>Restrictions</span>
+                  <label class="check-option"><input type="checkbox" name="restriction" value="dairy-free" /> Dairy-free</label>
+                  <label class="check-option"><input type="checkbox" name="restriction" value="nut-free" /> Nut-free</label>
                 </div>
               </fieldset>
               <button class="primary-button" type="submit">Create account</button>
@@ -238,7 +246,34 @@
                   </label>
                   <label>
                     Quantity
-                    <input type="text" name="quantity" placeholder="1 pack" required />
+                    <span class="quantity-control">
+                      <input type="number" name="quantityAmount" min="1" step="1" value="1" required />
+                      <select name="quantityUnit" aria-label="Quantity unit">
+                        <option value="item">item</option>
+                        <option value="unit">unit</option>
+                        <option value="piece">piece</option>
+                        <option value="pack">pack</option>
+                        <option value="bag">bag</option>
+                        <option value="box">box</option>
+                        <option value="bottle">bottle</option>
+                        <option value="can">can</option>
+                        <option value="jar">jar</option>
+                        <option value="carton">carton</option>
+                        <option value="container">container</option>
+                        <option value="cup">cup</option>
+                        <option value="bunch">bunch</option>
+                        <option value="slice">slice</option>
+                        <option value="clove">clove</option>
+                        <option value="head">head</option>
+                        <option value="loaf">loaf</option>
+                        <option value="ball">ball</option>
+                        <option value="knob">knob</option>
+                        <option value="g">g</option>
+                        <option value="kg">kg</option>
+                        <option value="ml">ml</option>
+                        <option value="l">L</option>
+                      </select>
+                    </span>
                   </label>
                   <label>
                     Expiry date
@@ -274,16 +309,8 @@
                 <div>
                   <p class="eyebrow">Personalized AI</p>
                   <h3>Recipes from your kitchen</h3>
-                  <p class="muted-line" id="recipePreferenceSummary">Recommendations use your saved preferences.</p>
-                  <p class="muted-line" id="recipeSourceSummary">Sources: Local RecipeNLG subset and TheMealDB.</p>
-                </div>
-                <div class="header-actions">
-                  <button class="ghost-button" type="button" id="syncMealDb">Fetch TheMealDB</button>
-                  <label class="file-button">
-                    Import RecipeNLG CSV
-                    <input type="file" id="recipeNlgImport" accept=".csv,text/csv" />
-                  </label>
-                  <button class="primary-button" type="button" id="refreshRecipes">Refresh recipes</button>
+                  <p class="muted-line" id="recipePreferenceSummary">Recommendations use your saved preferences and available ingredients.</p>
+                  <p class="muted-line" id="recipeSourceSummary">Showing your best recipe matches.</p>
                 </div>
               </div>
               <div id="recipeGrid" class="recipe-grid"></div>
@@ -347,10 +374,11 @@
               </div>
               <div class="impact-grid">
                 <article>
-                  <span>Items rescued</span>
+                  <span>Food saved</span>
                   <div class="impact-value">
-                    <strong id="impactRescued">0</strong>
+                    <strong id="impactSavedKg">0 kg</strong>
                   </div>
+                  <p class="impact-note"><span id="impactRescued">0</span> items rescued</p>
                 </article>
                 <article>
                   <span>Items expired</span>
@@ -444,6 +472,17 @@
                 </fieldset>
                 <button class="primary-button" type="submit">Save preferences</button>
               </form>
+
+              <section class="dismissed-recipes-panel" aria-labelledby="dismissedRecipesTitle">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Taste controls</p>
+                    <h3 id="dismissedRecipesTitle">Dismissed recipes</h3>
+                    <p class="muted-line">Restore recipes hidden from recommendations if they were dismissed by mistake.</p>
+                  </div>
+                </div>
+                <div class="dismissed-recipes-list" id="dismissedRecipesList"></div>
+              </section>
             </section>
           </section>
 
@@ -451,10 +490,35 @@
       </section>
     </main>
 
+    <div class="recipe-modal is-hidden" id="recipeModal" role="dialog" aria-modal="true" aria-labelledby="recipeModalTitle">
+      <button class="recipe-modal-backdrop" type="button" data-recipe-close aria-label="Close recipe details"></button>
+      <article class="recipe-detail-panel">
+        <button class="recipe-modal-close" type="button" data-recipe-close aria-label="Close recipe details">Close</button>
+        <div id="recipeModalContent"></div>
+      </article>
+    </div>
+
+    <div class="recipe-modal receipt-review-modal is-hidden" id="receiptReviewModal" role="dialog" aria-modal="true" aria-labelledby="receiptReviewTitle">
+      <button class="recipe-modal-backdrop" type="button" data-receipt-review-close aria-label="Close receipt review"></button>
+      <article class="recipe-detail-panel receipt-review-panel">
+        <button class="recipe-modal-close" type="button" data-receipt-review-close aria-label="Close receipt review">Close</button>
+        <div id="receiptReviewContent"></div>
+      </article>
+    </div>
+
+    <div class="receipt-scan-loading is-hidden" id="receiptScanLoading" role="status" aria-live="assertive" aria-label="Receipt scan in progress">
+      <section class="receipt-scan-loading-card" aria-busy="true">
+        <span class="receipt-scan-spinner" aria-hidden="true"></span>
+        <p class="eyebrow">Gemini scan</p>
+        <h3>Reading your receipt</h3>
+        <p id="receiptScanLoadingText">Extracting groceries, quantities, storage, and expiry dates.</p>
+      </section>
+    </div>
+
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <input type="file" id="receiptFileInput" accept="image/jpeg,image/png,image/jpg" style="display: none;" />
-    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
-    <script src="notification-system.js"></script>
-    <script src="app.js"></script>
+    <script async src="https://cdn.jsdelivr.net/npm/gsap@3/dist/gsap.min.js"></script>
+    <script src="notification-system.js?v=20260527-notification-stack-polish"></script>
+    <script src="app.js?v=20260602-receipt-loading"></script>
   </body>
 </html>

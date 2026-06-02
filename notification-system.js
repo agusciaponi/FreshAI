@@ -5,6 +5,7 @@
 const NotificationSystem = (() => {
   const NOTIFICATION_TIMEOUT = 5000; // 5 seconds
   const MAX_NOTIFICATIONS = 50;
+  const MAX_VISIBLE_NOTIFICATIONS = 3;
   const STORAGE_KEY = "fresh-ai-notifications";
 
   // In-memory sets to track which items have already triggered expiry
@@ -126,14 +127,14 @@ const NotificationSystem = (() => {
     // (including dismissed ones) were re-rendered because there was no
     // isRead filter here — closing one just added the class but kept
     // the item in the next render cycle.
-    const unread = getUnreadNotifications().slice(-5).reverse();
+    const unread = getUnreadNotifications().slice(-MAX_VISIBLE_NOTIFICATIONS).reverse();
 
     if (unread.length === 0) {
       container.innerHTML = "";
       return;
     }
 
-    container.innerHTML = unread
+    const notificationsMarkup = unread
       .map((notif) => {
         const severityClass = notif.severity === "critical" ? "notification-critical" : "";
         const typeClass = `notification-${notif.type}`;
@@ -155,6 +156,21 @@ const NotificationSystem = (() => {
         `;
       })
       .join("");
+
+    container.innerHTML = `
+      <div class="notification-toolbar">
+        <button type="button" class="notification-clear-all" data-clear-notifications>Clear all</button>
+      </div>
+      ${notificationsMarkup}
+    `;
+
+    const clearButton = container.querySelector("[data-clear-notifications]");
+    clearButton?.addEventListener("click", () => {
+      container.querySelectorAll(".notification").forEach((el) => {
+        el.style.animation = "slideOutRight 0.22s ease-out forwards";
+      });
+      setTimeout(() => clearAll(), 240);
+    });
 
     // Add close button listeners
     container.querySelectorAll(".notification-close").forEach((button) => {
@@ -180,8 +196,10 @@ const NotificationSystem = (() => {
     if (!Array.isArray(items)) return;
 
     items.forEach((item) => {
-      const daysLeft = item.days || 0;
-      const key = item.name;
+      const daysLeft = Number(item.days);
+      if (!Number.isFinite(daysLeft)) return;
+      const name = String(item.name || "Item").trim() || "Item";
+      const key = item.id || `${name}:${item.place || ""}`;
 
       // New: expired items (days < 0) => black alert
       if (daysLeft < 0) {
@@ -189,7 +207,7 @@ const NotificationSystem = (() => {
         if (!notifiedCritical.has(expiredKey)) {
           notifiedCritical.add(expiredKey);
           const notification = createNotification(
-            `${key} has expired`,
+            `${name} has expired`,
             "expired",
             "☠️",
             "normal"
@@ -201,7 +219,7 @@ const NotificationSystem = (() => {
         if (!notifiedCritical.has(key)) {
           notifiedCritical.add(key);
           const notification = createNotification(
-            `${key} expires TODAY!`,
+            `${name} expires TODAY!`,
             "expiry",
             "🚨",
             "critical"
@@ -213,7 +231,7 @@ const NotificationSystem = (() => {
         if (!notifiedWarning.has(key)) {
           notifiedWarning.add(key);
           const notification = createNotification(
-            `${key} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
+            `${name} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
             "expiry",
             "⚠️",
             "warning"
