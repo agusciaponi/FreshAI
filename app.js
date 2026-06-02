@@ -23,6 +23,7 @@ const SHOPPING_STATUSES = ["need", "have", "bought"];
 const DEFAULT_ITEM_COLOR = "#1f8a5b";
 const URGENT_ITEM_COLOR = "#ee6d58";
 const RECIPE_RECOMMENDATION_LIMIT = 10;
+const TASTE_EVENT_LIMIT = 250;
 
 const defaultItems = [];
 
@@ -65,10 +66,16 @@ class CustomDatePicker {
   
     this.popup.addEventListener("click", (e) => {
       const day = e.target.closest(".dp-day");
-      if (day) { this.setDate(day.dataset.date); this._close(); return; }
+      if (day) {
+        if (day.disabled || day.classList.contains("is-past")) return;
+        this.setDate(day.dataset.date);
+        this._close();
+        return;
+      }
       if (e.target.closest('[data-dp="prev"]')) {
         this.viewMonth--;
         if (this.viewMonth < 0) { this.viewMonth = 11; this.viewYear--; }
+        this._coerceViewToMinimum();
         setTimeout(() => this.render(), 0); // Safe deferred render
         return;
       }
@@ -84,6 +91,7 @@ class CustomDatePicker {
       const monthSelect = e.target.closest('[data-dp="month-select"]');
       if (monthSelect) {
         this.viewMonth = parseInt(monthSelect.value, 10);
+        this._coerceViewToMinimum();
         setTimeout(() => this.render(), 0); // Defer to process click cycle cleanly
         return;
       }
@@ -91,6 +99,7 @@ class CustomDatePicker {
       const yearSelect = e.target.closest('[data-dp="year-select"]');
       if (yearSelect) {
         this.viewYear = parseInt(yearSelect.value, 10);
+        this._coerceViewToMinimum();
         setTimeout(() => this.render(), 0); // Defer to process click cycle cleanly
       }
     });
@@ -122,9 +131,10 @@ class CustomDatePicker {
   _close() { this.popup.classList.add("is-hidden"); }
 
   setDate(dateStr, silent = false) {
-    this.selected = dateStr;
-    this.input.value = dateStr;
-    const d = new Date(dateStr + "T00:00:00");
+    const safeDateStr = dateStr < localDateStr() ? localDateStr() : dateStr;
+    this.selected = safeDateStr;
+    this.input.value = safeDateStr;
+    const d = new Date(safeDateStr + "T00:00:00");
     this.trigger.textContent = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
     this.viewYear  = d.getFullYear();
     this.viewMonth = d.getMonth();
@@ -157,11 +167,25 @@ class CustomDatePicker {
     else                this.hint.textContent = `${days} day${days === 1 ? "" : "s"} left`;
   }
 
+  _coerceViewToMinimum() {
+    const today = new Date();
+    const currentYear = today.getFullYear();
+    const currentMonth = today.getMonth();
+    if (this.viewYear < currentYear || (this.viewYear === currentYear && this.viewMonth < currentMonth)) {
+      this.viewYear = currentYear;
+      this.viewMonth = currentMonth;
+    }
+  }
+
   render() {
+    this._coerceViewToMinimum();
     const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
     const DAYS   = ["Mo","Tu","We","Th","Fr","Sa","Su"];
     const today  = new Date(); today.setHours(0,0,0,0);
     const todayStr = localDateStr(today);
+    const currentYear = today.getFullYear();
+    const currentMonth = today.getMonth();
+    const isAtMinimumMonth = this.viewYear === currentYear && this.viewMonth === currentMonth;
     const first  = new Date(this.viewYear, this.viewMonth, 1);
     const last   = new Date(this.viewYear, this.viewMonth + 1, 0);
     let startDow = first.getDay();
@@ -170,27 +194,28 @@ class CustomDatePicker {
     let cells = Array(startDow).fill(`<span></span>`).join("");
     for (let d = 1; d <= last.getDate(); d++) {
       const ds = `${this.viewYear}-${String(this.viewMonth+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
-      const cls = ["dp-day", ds === todayStr ? "is-today" : "", ds === this.selected ? "is-selected" : "", ds < todayStr ? "is-past" : ""].join(" ");
-      cells += `<button type="button" class="${cls}" data-date="${ds}">${d}</button>`;
+      const isPast = ds < todayStr;
+      const cls = ["dp-day", ds === todayStr ? "is-today" : "", ds === this.selected ? "is-selected" : "", isPast ? "is-past" : ""].join(" ");
+      cells += `<button type="button" class="${cls}" data-date="${ds}" ${isPast ? 'disabled aria-disabled="true"' : ""}>${d}</button>`;
     }
   
     // FIXED: Build isolated Month Options
     const monthOptions = MONTHS.map((month, index) => {
       const isSelected = index === this.viewMonth ? 'selected' : '';
-      return `<option value="${index}" ${isSelected}>${month}</option>`;
+      const isPastMonth = this.viewYear === currentYear && index < currentMonth;
+      return `<option value="${index}" ${isSelected} ${isPastMonth ? "disabled" : ""}>${month}</option>`;
     }).join("");
 
-    // FIXED: Build isolated Year Options (Rolling timeline: -5 to +5 years)
-    const currentYear = new Date().getFullYear();
+    // FIXED: Build isolated Year Options (current year through +5 years)
     const yearOptions = [];
-    for (let y = currentYear - 5; y <= currentYear + 5; y++) {
+    for (let y = currentYear; y <= currentYear + 5; y++) {
       const isSelected = y === this.viewYear ? 'selected' : '';
       yearOptions.push(`<option value="${y}" ${isSelected}>${y}</option>`);
     }
 
     this.popup.innerHTML = `
       <div class="dp-header">
-        <button type="button" class="dp-nav" data-dp="prev">‹</button>
+        <button type="button" class="dp-nav" data-dp="prev" ${isAtMinimumMonth ? "disabled aria-disabled=\"true\"" : ""}>‹</button>
         <div class="dp-selectors" style="display: flex; gap: 4px;">
           <select class="dp-month-select" data-dp="month-select">
             ${monthOptions}
@@ -250,6 +275,7 @@ function isValidQuantityText(value) {
   if (!text) return false;
   if (/(^|[^\w])-+\d/.test(text)) return false;
   const numericTokens = text.match(/\d+(?:[\.,]\d+)?/g) || [];
+  if (!numericTokens.length) return false;
   return numericTokens.every((token) => {
     const number = Number.parseFloat(token.replace(",", "."));
     return Number.isFinite(number) && number > 0;
@@ -259,7 +285,7 @@ function isValidQuantityText(value) {
 function formatQuantityNumber(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "1";
-  return Number.parseFloat(number.toFixed(2)).toString();
+  return Number.parseFloat(number.toFixed(3)).toString();
 }
 
 const INVARIABLE_QUANTITY_UNITS = new Set(["g", "kg", "mg", "ml", "l", "oz", "lb", "lbs", "tsp", "tbsp"]);
@@ -323,6 +349,186 @@ function formatQuantityUnitForValue(unitText, valueNumber) {
   return `${applyUnitCase(match[1], unit)}${match[2]}`;
 }
 
+const STRUCTURED_QUANTITY_UNITS = [
+  "item", "unit", "piece",
+  "pack", "bag", "box", "bottle", "can", "jar", "carton",
+  "container", "cup", "bunch", "slice", "clove", "head", "loaf", "ball", "knob",
+  "g", "kg", "ml", "l"
+];
+const STRUCTURED_QUANTITY_UNIT_SET = new Set(STRUCTURED_QUANTITY_UNITS);
+const QUANTITY_UNIT_ALIASES = {
+  items: "item",
+  units: "unit",
+  pieces: "piece",
+  pcs: "piece",
+  pc: "piece",
+  packs: "pack",
+  packets: "pack",
+  bags: "bag",
+  boxes: "box",
+  bottles: "bottle",
+  cans: "can",
+  tins: "can",
+  tin: "can",
+  jars: "jar",
+  cartons: "carton",
+  bunches: "bunch",
+  slices: "slice",
+  cloves: "clove",
+  heads: "head",
+  gram: "g",
+  grams: "g",
+  kilo: "kg",
+  kilos: "kg",
+  kilogram: "kg",
+  kilograms: "kg",
+  litre: "l",
+  litres: "l",
+  liter: "l",
+  liters: "l"
+};
+const QUANTITY_UNIT_CONVERSIONS = {
+  g: { family: "weight", factor: 1 },
+  kg: { family: "weight", factor: 1000 },
+  ml: { family: "volume", factor: 1 },
+  l: { family: "volume", factor: 1000 }
+};
+const QUANTITY_INPUT_CONFIG = {
+  g: { min: 1, step: 50, integer: true },
+  kg: { min: 0.1, step: 0.1, integer: false },
+  ml: { min: 1, step: 50, integer: true },
+  l: { min: 0.1, step: 0.1, integer: false }
+};
+const DEFAULT_QUANTITY_INPUT_CONFIG = { min: 1, step: 1, integer: true };
+
+function canonicalQuantityUnit(unit, fallback = "item") {
+  const normalized = normalizeText(unit);
+  if (!normalized) return fallback;
+  const compact = normalized.replace(/\s+/g, "");
+  const alias = QUANTITY_UNIT_ALIASES[compact] || compact;
+  if (STRUCTURED_QUANTITY_UNIT_SET.has(alias)) return alias;
+  const singular = singularizeQuantityUnit(alias);
+  return STRUCTURED_QUANTITY_UNIT_SET.has(singular) ? singular : fallback;
+}
+
+function sanitizeQuantityAmount(value, fallback = 1) {
+  const number = Number.parseFloat(String(value ?? "").replace(",", "."));
+  return Number.isFinite(number) && number > 0 ? Number.parseFloat(number.toFixed(3)) : fallback;
+}
+
+function quantityInputConfigForUnit(unit) {
+  const normalizedUnit = canonicalQuantityUnit(unit, "item");
+  return QUANTITY_INPUT_CONFIG[normalizedUnit] || DEFAULT_QUANTITY_INPUT_CONFIG;
+}
+
+function normalizeQuantityAmountForUnit(amount, unit) {
+  const config = quantityInputConfigForUnit(unit);
+  const safeAmount = Math.max(config.min, sanitizeQuantityAmount(amount, config.min));
+  if (config.integer) return Math.max(config.min, Math.round(safeAmount));
+  return Number.parseFloat(safeAmount.toFixed(3));
+}
+
+function validateQuantityAmountForUnit(amount, unit) {
+  const normalizedUnit = canonicalQuantityUnit(unit, "item");
+  const config = quantityInputConfigForUnit(normalizedUnit);
+  const number = Number.parseFloat(String(amount ?? "").replace(",", "."));
+  if (!Number.isFinite(number) || number <= 0) {
+    return { ok: false, message: "Enter a quantity greater than zero." };
+  }
+  if (number < config.min) {
+    return {
+      ok: false,
+      message: `Enter at least ${formatQuantityNumber(config.min)} ${quantityUnitLabel(normalizedUnit, config.min)}.`
+    };
+  }
+  if (config.integer && !Number.isInteger(number)) {
+    return {
+      ok: false,
+      message: `Use a whole number for ${quantityUnitLabel(normalizedUnit, 2)}.`
+    };
+  }
+  return {
+    ok: true,
+    value: config.integer ? Math.round(number) : Number.parseFloat(number.toFixed(3))
+  };
+}
+
+function makeQuantity(amount, unit, fallback = { amount: 1, unit: "item" }) {
+  const fallbackQuantity = {
+    amount: sanitizeQuantityAmount(fallback?.amount, 1),
+    unit: canonicalQuantityUnit(fallback?.unit, "item")
+  };
+  const normalizedAmount = sanitizeQuantityAmount(amount, fallbackQuantity.amount);
+  const normalizedUnit = canonicalQuantityUnit(unit, fallbackQuantity.unit);
+  return {
+    amount: normalizedAmount,
+    unit: normalizedUnit
+  };
+}
+
+function parseLegacyQuantityText(value) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!text || !isValidQuantityText(text)) return null;
+
+  const numberMatch = text.match(/\d+(?:[\.,]\d+)?/);
+  const amount = numberMatch ? sanitizeQuantityAmount(numberMatch[0], 1) : 1;
+  let unit = "";
+
+  if (numberMatch) {
+    const afterNumber = text.slice(numberMatch.index + numberMatch[0].length);
+    unit = afterNumber.match(/[A-Za-z]+/)?.[0] || "";
+  }
+  if (!unit || !canonicalQuantityUnit(unit, "")) {
+    unit = (text.match(/[A-Za-z]+/g) || []).find((part) => canonicalQuantityUnit(part, "") !== "") || "";
+  }
+
+  return makeQuantity(amount, unit || "item");
+}
+
+function normalizeQuantity(value, fallback = { amount: 1, unit: "item" }) {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    return makeQuantity(value.amount ?? value.value ?? value.count, value.unit, fallback);
+  }
+  const legacyQuantity = parseLegacyQuantityText(value);
+  return legacyQuantity || makeQuantity(fallback.amount, fallback.unit);
+}
+
+function quantityUnitLabel(unit, amount) {
+  const normalizedUnit = canonicalQuantityUnit(unit, "item");
+  if (normalizedUnit === "l") return "L";
+  if (INVARIABLE_QUANTITY_UNITS.has(normalizedUnit)) return normalizedUnit;
+  return Number(amount) === 1
+    ? singularizeQuantityUnit(normalizedUnit)
+    : pluralizeQuantityUnit(normalizedUnit);
+}
+
+function quantityDisplayText(quantity) {
+  const normalized = normalizeQuantity(quantity);
+  return `${formatQuantityNumber(normalized.amount)} ${quantityUnitLabel(normalized.unit, normalized.amount)}`;
+}
+
+function convertQuantityAmount(amount, fromUnit, toUnit) {
+  const from = QUANTITY_UNIT_CONVERSIONS[canonicalQuantityUnit(fromUnit, "")];
+  const to = QUANTITY_UNIT_CONVERSIONS[canonicalQuantityUnit(toUnit, "")];
+  if (!from || !to || from.family !== to.family) return null;
+  return sanitizeQuantityAmount((amount * from.factor) / to.factor, amount);
+}
+
+function canCombineQuantities(left, right) {
+  const leftQuantity = normalizeQuantity(left);
+  const rightQuantity = normalizeQuantity(right);
+  return leftQuantity.unit === rightQuantity.unit ||
+    convertQuantityAmount(rightQuantity.amount, rightQuantity.unit, leftQuantity.unit) !== null;
+}
+
+function quantityImpactAmount(quantity, amountOverride = null) {
+  const normalized = normalizeQuantity(quantity);
+  const amount = sanitizeQuantityAmount(amountOverride ?? normalized.amount, normalized.amount);
+  if (normalized.unit === "g") return amount / 1000;
+  if (normalized.unit === "ml") return amount / 1000;
+  return amount;
+}
+
 function normalizeDays(value, fallback = 7) {
   const days = Number(value);
   return Number.isFinite(days) ? Math.trunc(days) : fallback;
@@ -362,14 +568,31 @@ function nonNegativeNumber(value, fallback = 0) {
 
 function getSmartExpiryDays(productName) {
   const normalizedName = normalizeExpiryText(productName);
-  let bestMatch = 7;
+  if (!normalizedName) return 7;
+  if (/\b(frozen|congelado|congelada|congelados|congeladas)\b/.test(normalizedName)) return 180;
 
-  SMART_EXPIRY_RULES.forEach((rule) => {
-    const matches = rule.keywords.some((keyword) => normalizedName.includes(normalizeExpiryText(keyword)));
-    if (matches) bestMatch = Math.min(bestMatch, rule.days);
+  let bestMatch = null;
+  SMART_EXPIRY_RULES.forEach((rule, ruleIndex) => {
+    rule.keywords.forEach((keyword) => {
+      const normalizedKeyword = normalizeExpiryText(keyword).trim();
+      if (!normalizedKeyword || !normalizedName.includes(normalizedKeyword)) return;
+      const candidate = {
+        days: rule.days,
+        keywordLength: normalizedKeyword.length,
+        ruleIndex
+      };
+      if (
+        !bestMatch ||
+        candidate.keywordLength > bestMatch.keywordLength ||
+        (candidate.keywordLength === bestMatch.keywordLength && candidate.days < bestMatch.days) ||
+        (candidate.keywordLength === bestMatch.keywordLength && candidate.days === bestMatch.days && candidate.ruleIndex < bestMatch.ruleIndex)
+      ) {
+        bestMatch = candidate;
+      }
+    });
   });
 
-  return bestMatch;
+  return bestMatch ? bestMatch.days : 7;
 }
 
 function recipe(title, body, cuisine, diet, restrictions, ingredients, tags) {
@@ -549,7 +772,113 @@ const recipeNlgSeedCatalog = [
   recipe("Broccoli tofu grain bowl", "Tofu, broccoli, rice, carrots, and a simple herb dressing.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "broccoli", "rice", "carrots"], ["20 min", "Vegan", "High protein", "Quick"]),
   recipe("Beef potato skillet", "Beef, potatoes, peppers, onions, and tomatoes in a filling skillet.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["beef", "potatoes", "peppers", "tomatoes"], ["28 min", "High protein", "Gluten-free", "American"]),
   recipe("Turkey egg breakfast cups", "Turkey, eggs, spinach, peppers, and potatoes baked into breakfast cups.", "american", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["turkey", "eggs", "spinach", "peppers"], ["30 min", "High protein", "Gluten-free", "Batch cook"]),
-  recipe("Sweet potato black bean bake", "Sweet potatoes, black beans, corn, tomatoes, and peppers in a vegan bake.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["sweet potato", "black beans", "corn", "tomatoes"], ["38 min", "Vegan", "Gluten-free", "Low cost"])
+  recipe("Sweet potato black bean bake", "Sweet potatoes, black beans, corn, tomatoes, and peppers in a vegan bake.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["sweet potato", "black beans", "corn", "tomatoes"], ["38 min", "Vegan", "Gluten-free", "Low cost"]),
+
+  recipe("Lemon lentil orzo soup", "Lentils, orzo, carrots, and lemon make a bright low-cost soup.", "mediterranean", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "orzo", "carrots", "lemon"], ["28 min", "Vegan", "High protein", "Mediterranean"]),
+  recipe("Feta cucumber chickpea toast", "Chickpeas, feta, cucumber, tomatoes, and toast become a quick lunch.", "mediterranean", ["vegetarian", "high-protein", "quick", "low-cost"], ["nut-free"], ["chickpeas", "feta", "cucumber", "bread"], ["12 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Roasted cauliflower hummus bowl", "Cauliflower, hummus, rice, and cucumber make a filling vegan bowl.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["cauliflower", "hummus", "rice", "cucumber"], ["30 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Sardine potato tomato plate", "Sardines, potatoes, tomatoes, and parsley make a fast protein plate.", "mediterranean", ["high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["sardines", "potatoes", "tomatoes", "parsley"], ["18 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Halloumi pepper rice skillet", "Halloumi, peppers, rice, and tomatoes cook into a salty vegetarian skillet.", "mediterranean", ["vegetarian", "high-protein", "gluten-free", "quick"], ["nut-free"], ["halloumi", "peppers", "rice", "tomatoes"], ["22 min", "Vegetarian", "Gluten-free", "High protein"]),
+  recipe("White bean kale pita", "White beans, kale, cucumber, and pita make a cheap Mediterranean meal.", "mediterranean", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "kale", "cucumber", "pita"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("Tomato eggplant couscous", "Eggplant, tomatoes, couscous, and chickpeas make a warm vegan bowl.", "mediterranean", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["eggplant", "tomatoes", "couscous", "chickpeas"], ["30 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Chicken cucumber tzatziki bowl", "Chicken, cucumber, yogurt, rice, and tomatoes make a fresh high-protein bowl.", "mediterranean", ["high-protein", "gluten-free", "quick"], ["nut-free"], ["chicken", "cucumber", "greek yogurt", "rice"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Garlic shrimp tomato rice", "Shrimp, tomatoes, rice, garlic, and spinach cook in one pan.", "mediterranean", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["shrimp", "tomatoes", "rice", "spinach"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Olive tuna chickpea pasta", "Tuna, chickpeas, olives, tomatoes, and pasta make a pantry-heavy dinner.", "mediterranean", ["high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["tuna", "chickpeas", "olives", "pasta"], ["20 min", "High protein", "Quick", "Low cost"]),
+  recipe("Zucchini lentil patties", "Lentils, zucchini, carrots, and herbs form pan-seared vegan patties.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "zucchini", "carrots", "parsley"], ["32 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Herbed tofu tabbouleh", "Tofu, bulgur, cucumber, tomatoes, and parsley make a protein tabbouleh.", "mediterranean", ["vegan", "vegetarian", "high-protein", "quick"], ["dairy-free", "nut-free"], ["tofu", "bulgur", "cucumber", "tomatoes"], ["18 min", "Vegan", "High protein", "Quick"]),
+  recipe("Broccoli feta egg bake", "Eggs, broccoli, feta, and potatoes bake into a vegetarian dinner.", "mediterranean", ["vegetarian", "high-protein", "gluten-free"], ["nut-free"], ["eggs", "broccoli", "feta", "potatoes"], ["32 min", "Vegetarian", "Gluten-free", "High protein"]),
+  recipe("Mushroom barley lemon soup", "Mushrooms, barley, carrots, and lemon make a simple vegan soup.", "mediterranean", ["vegan", "vegetarian", "low-cost"], ["dairy-free", "nut-free"], ["mushrooms", "barley", "carrots", "lemon"], ["35 min", "Vegan", "Low cost", "Mediterranean"]),
+  recipe("Red pepper white bean dip plate", "White beans, roasted peppers, carrots, and cucumber become a no-cook plate.", "mediterranean", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["white beans", "peppers", "carrots", "cucumber"], ["10 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Salmon spinach quinoa", "Salmon, quinoa, spinach, and tomatoes make a high-protein bowl.", "mediterranean", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["salmon", "quinoa", "spinach", "tomatoes"], ["22 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Turkey tomato lettuce wraps", "Turkey, tomatoes, cucumber, and rice fill crisp lettuce wraps.", "mediterranean", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["turkey", "tomatoes", "lettuce", "rice"], ["18 min", "High protein", "Gluten-free", "Quick"]),
+
+  recipe("Tofu mango rice salad", "Tofu, mango, cucumber, rice, and carrots make a chilled vegan salad.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "mango", "cucumber", "rice"], ["16 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Chicken mushroom udon", "Chicken, mushrooms, udon noodles, and spinach cook into a quick soup bowl.", "asian", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["chicken", "mushrooms", "udon noodles", "spinach"], ["22 min", "High protein", "Quick", "Asian"]),
+  recipe("Tempeh green bean rice", "Tempeh, green beans, rice, and carrots make a high-protein skillet.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tempeh", "green beans", "rice", "carrots"], ["20 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Salmon miso potato bowl", "Salmon, potatoes, spinach, and miso dressing make a hearty bowl.", "asian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["salmon", "potatoes", "spinach", "miso"], ["28 min", "High protein", "Gluten-free", "Asian"]),
+  recipe("Lentil coconut noodle soup", "Lentils, coconut milk, noodles, and carrots simmer into a creamy soup.", "asian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "coconut milk", "noodles", "carrots"], ["25 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Beef pepper fried rice", "Beef, peppers, rice, eggs, and ginger make a fast skillet meal.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["beef", "peppers", "rice", "eggs"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Eggplant tofu basil rice", "Eggplant, tofu, basil, and rice cook into a vegan basil bowl.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["eggplant", "tofu", "basil", "rice"], ["26 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Shrimp edamame noodle bowl", "Shrimp, edamame, noodles, and cucumber make a high-protein bowl.", "asian", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["shrimp", "edamame", "noodles", "cucumber"], ["18 min", "High protein", "Quick", "Asian"]),
+  recipe("Cucumber avocado tofu rolls", "Tofu, avocado, cucumber, rice, and carrots roll into a quick sushi-style meal.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "avocado", "cucumber", "rice"], ["15 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Pork cabbage rice skillet", "Pork, cabbage, carrots, and rice make a simple high-protein skillet.", "asian", ["high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["pork", "cabbage", "carrots", "rice"], ["22 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Chickpea ginger noodle salad", "Chickpeas, noodles, cucumber, and ginger make a nut-free cold salad.", "asian", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "noodles", "cucumber", "ginger"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("Kimchi tofu potato hash", "Tofu, kimchi, potatoes, and spinach make a spicy vegan hash.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "kimchi", "potatoes", "spinach"], ["20 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Turkey ginger soba cups", "Turkey, soba noodles, lettuce, and carrots make quick ginger cups.", "asian", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["turkey", "soba noodles", "lettuce", "carrots"], ["18 min", "High protein", "Quick", "Asian"]),
+  recipe("Mushroom pea ramen", "Mushrooms, peas, ramen noodles, and spinach make a low-cost soup.", "asian", ["vegan", "vegetarian", "quick", "low-cost"], ["dairy-free", "nut-free"], ["mushrooms", "peas", "ramen noodles", "spinach"], ["16 min", "Vegan", "Quick", "Low cost"]),
+  recipe("Tuna edamame rice salad", "Tuna, edamame, rice, cucumber, and carrots make a chilled protein salad.", "asian", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tuna", "edamame", "rice", "cucumber"], ["14 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Broccoli egg noodle soup", "Eggs, broccoli, noodles, and carrots cook into a comforting quick soup.", "asian", ["vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "broccoli", "noodles", "carrots"], ["18 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Sweet chili tofu lettuce bowls", "Tofu, lettuce, cucumber, and rice make sweet chili vegan bowls.", "asian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "lettuce", "cucumber", "rice"], ["18 min", "Vegan", "Gluten-free", "Quick"]),
+
+  recipe("Cannellini kale polenta", "Cannellini beans, kale, tomatoes, and polenta make a gluten-free Italian bowl.", "italian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "kale", "tomatoes", "polenta"], ["25 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Chickpea tomato gnocchi", "Gnocchi, chickpeas, tomatoes, and spinach cook into a fast skillet.", "italian", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["gnocchi", "chickpeas", "tomatoes", "spinach"], ["18 min", "Vegan", "High protein", "Quick"]),
+  recipe("Turkey zucchini pasta", "Turkey, zucchini, pasta, and tomatoes make a high-protein dinner.", "italian", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["turkey", "zucchini", "pasta", "tomatoes"], ["24 min", "High protein", "Quick", "Italian"]),
+  recipe("Eggplant white bean caponata", "Eggplant, white beans, tomatoes, and olives simmer into a vegan caponata.", "italian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["eggplant", "white beans", "tomatoes", "olives"], ["32 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Salmon lemon risotto", "Salmon, rice, peas, and lemon make a high-protein risotto.", "italian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["salmon", "rice", "peas", "lemon"], ["32 min", "High protein", "Gluten-free", "Italian"]),
+  recipe("Spinach mushroom lasagna skillet", "Mushrooms, spinach, ricotta, and pasta create a skillet lasagna.", "italian", ["vegetarian", "high-protein"], ["nut-free"], ["mushrooms", "spinach", "ricotta", "pasta"], ["30 min", "Vegetarian", "High protein", "Italian"]),
+  recipe("Pesto tofu pasta", "Tofu, pasta, basil, tomatoes, and spinach make a high-protein vegan pasta.", "italian", ["vegan", "vegetarian", "high-protein", "quick"], ["dairy-free", "nut-free"], ["tofu", "pasta", "basil", "tomatoes"], ["22 min", "Vegan", "High protein", "Quick"]),
+  recipe("Broccoli ricotta rice bake", "Broccoli, ricotta, rice, and eggs bake into a vegetarian casserole.", "italian", ["vegetarian", "high-protein", "gluten-free"], ["nut-free"], ["broccoli", "ricotta", "rice", "eggs"], ["35 min", "Vegetarian", "Gluten-free", "High protein"]),
+  recipe("Lentil spinach minestrone", "Lentils, spinach, tomatoes, carrots, and pasta make a hearty soup.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "spinach", "tomatoes", "pasta"], ["32 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Chicken bean bruschetta bowls", "Chicken, white beans, tomatoes, basil, and bread make a warm bowl.", "italian", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["chicken", "white beans", "tomatoes", "bread"], ["20 min", "High protein", "Quick", "Italian"]),
+  recipe("Tomato tuna white bean toast", "Tuna, white beans, tomatoes, and basil pile onto toast.", "italian", ["high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["tuna", "white beans", "tomatoes", "bread"], ["12 min", "High protein", "Quick", "Low cost"]),
+  recipe("Zucchini chickpea frittata", "Eggs, zucchini, chickpeas, and tomatoes make a protein-rich frittata.", "italian", ["vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["eggs", "zucchini", "chickpeas", "tomatoes"], ["18 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Mushroom pea farro", "Farro, mushrooms, peas, and parmesan make a filling vegetarian meal.", "italian", ["vegetarian", "high-protein"], ["nut-free"], ["farro", "mushrooms", "peas", "parmesan"], ["28 min", "Vegetarian", "High protein", "Italian"]),
+  recipe("Beef tomato pasta bake", "Beef, tomatoes, pasta, and spinach bake into a high-protein dinner.", "italian", ["high-protein", "low-cost"], ["dairy-free", "nut-free"], ["beef", "tomatoes", "pasta", "spinach"], ["35 min", "High protein", "Low cost", "Italian"]),
+  recipe("White bean pesto potatoes", "White beans, potatoes, basil, and tomatoes make a gluten-free pesto bowl.", "italian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["white beans", "potatoes", "basil", "tomatoes"], ["20 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Sardine tomato rice skillet", "Sardines, rice, tomatoes, and spinach cook into a pantry skillet.", "italian", ["high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["sardines", "rice", "tomatoes", "spinach"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Roasted pepper lentil pasta", "Lentils, roasted peppers, pasta, and tomatoes make a vegan high-protein dinner.", "italian", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "peppers", "pasta", "tomatoes"], ["26 min", "Vegan", "High protein", "Low cost"]),
+
+  recipe("Pinto bean potato tacos", "Pinto beans, potatoes, lettuce, and salsa fill low-cost tacos.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["pinto beans", "potatoes", "lettuce", "salsa"], ["24 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Chicken corn lettuce bowls", "Chicken, corn, lettuce, tomatoes, and rice make quick taco bowls.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chicken", "corn", "lettuce", "rice"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Tofu black bean chili", "Tofu, black beans, tomatoes, and peppers make a vegan chili.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["tofu", "black beans", "tomatoes", "peppers"], ["30 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Shrimp avocado tostada salad", "Shrimp, avocado, cabbage, corn, and tostadas make a fresh salad.", "mexican", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["shrimp", "avocado", "cabbage", "corn"], ["18 min", "High protein", "Quick", "Mexican"]),
+  recipe("Egg pepper breakfast burrito bowl", "Eggs, peppers, potatoes, and black beans make a breakfast bowl.", "mexican", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "peppers", "potatoes", "black beans"], ["18 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Lentil corn tortilla soup", "Lentils, corn, tomatoes, and tortillas simmer into a vegan soup.", "mexican", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "corn", "tomatoes", "tortillas"], ["28 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Beef zucchini enchilada skillet", "Beef, zucchini, black beans, and tomatoes cook with enchilada spices.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["beef", "zucchini", "black beans", "tomatoes"], ["24 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Salmon cabbage taco bowl", "Salmon, cabbage, avocado, rice, and salsa make a high-protein bowl.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["salmon", "cabbage", "avocado", "rice"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Mushroom pinto fajitas", "Mushrooms, pinto beans, peppers, and tortillas make vegetarian fajitas.", "mexican", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["mushrooms", "pinto beans", "peppers", "tortillas"], ["20 min", "Vegan", "High protein", "Quick"]),
+  recipe("Turkey sweet potato chili", "Turkey, sweet potatoes, beans, and tomatoes make a batch chili.", "mexican", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["turkey", "sweet potato", "beans", "tomatoes"], ["35 min", "High protein", "Gluten-free", "Batch cook"]),
+  recipe("Chickpea tomato salsa wraps", "Chickpeas, tomatoes, lettuce, and salsa wrap into a quick vegan meal.", "mexican", ["vegan", "vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "tomatoes", "lettuce", "salsa"], ["12 min", "Vegan", "High protein", "Quick"]),
+  recipe("Black bean quinoa soup", "Black beans, quinoa, tomatoes, and corn make a gluten-free soup.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["black beans", "quinoa", "tomatoes", "corn"], ["30 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Potato egg salsa skillet", "Potatoes, eggs, salsa, and peppers cook into a quick breakfast skillet.", "mexican", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["potatoes", "eggs", "salsa", "peppers"], ["20 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Tofu corn nacho bowl", "Tofu, corn, black beans, tomatoes, and tortilla chips make a vegan bowl.", "mexican", ["vegan", "vegetarian", "high-protein", "quick"], ["dairy-free", "nut-free"], ["tofu", "corn", "black beans", "tomatoes"], ["15 min", "Vegan", "High protein", "Quick"]),
+  recipe("Tuna avocado bean salad", "Tuna, avocado, beans, corn, and tomatoes make a no-cook salad.", "mexican", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tuna", "avocado", "beans", "corn"], ["10 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Chicken bean stuffed zucchini", "Chicken, beans, tomatoes, and zucchini bake into a high-protein meal.", "mexican", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["chicken", "beans", "tomatoes", "zucchini"], ["32 min", "High protein", "Gluten-free", "Mexican"]),
+  recipe("Roasted carrot taco rice", "Carrots, rice, black beans, and salsa make a cheap vegan taco bowl.", "mexican", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["carrots", "rice", "black beans", "salsa"], ["25 min", "Vegan", "Gluten-free", "Low cost"]),
+
+  recipe("Chickpea pumpkin curry", "Chickpeas, pumpkin, tomatoes, and rice simmer into a vegan curry.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chickpeas", "pumpkin", "tomatoes", "rice"], ["32 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Tofu pea tikka skillet", "Tofu, peas, tomatoes, and rice cook in a dairy-free tikka-style sauce.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "peas", "tomatoes", "rice"], ["28 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Lentil tomato rice pancakes", "Lentils, rice, tomatoes, and spinach become savory pan cakes.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "rice", "tomatoes", "spinach"], ["30 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Chicken cauliflower curry bowl", "Chicken, cauliflower, tomatoes, and rice make a high-protein curry bowl.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["chicken", "cauliflower", "tomatoes", "rice"], ["32 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Egg spinach masala toast", "Eggs, spinach, tomatoes, and toast make a quick masala breakfast.", "indian", ["vegetarian", "high-protein", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "spinach", "tomatoes", "bread"], ["15 min", "Vegetarian", "High protein", "Quick"]),
+  recipe("Coconut kidney bean stew", "Kidney beans, coconut milk, tomatoes, and rice make a creamy vegan stew.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["kidney beans", "coconut milk", "tomatoes", "rice"], ["34 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Paneer pepper rice bowl", "Paneer, peppers, tomatoes, and rice make a vegetarian high-protein bowl.", "indian", ["vegetarian", "high-protein", "gluten-free", "quick"], ["nut-free"], ["paneer", "peppers", "tomatoes", "rice"], ["22 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Fish spinach dal", "Fish, lentils, spinach, and tomatoes cook into a high-protein dal.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["fish", "lentils", "spinach", "tomatoes"], ["30 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Potato chickpea dosa bowl", "Potatoes, chickpeas, cucumber, and rice make a dosa-inspired bowl.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["potatoes", "chickpeas", "cucumber", "rice"], ["26 min", "Vegan", "Gluten-free", "Low cost"]),
+  recipe("Turkey lentil keema", "Turkey, lentils, peas, and tomatoes cook into a quick keema.", "indian", ["high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["turkey", "lentils", "peas", "tomatoes"], ["24 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Red lentil carrot soup", "Red lentils, carrots, tomatoes, and rice make a fast vegan soup.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["red lentils", "carrots", "tomatoes", "rice"], ["22 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Tofu cucumber kachumber bowl", "Tofu, cucumber, tomatoes, rice, and lemon make a fresh vegan bowl.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "cucumber", "tomatoes", "rice"], ["15 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Beef tomato curry rice", "Beef, tomatoes, spinach, and rice simmer into a high-protein curry.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["beef", "tomatoes", "spinach", "rice"], ["32 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Mushroom pea pulao", "Mushrooms, peas, rice, and carrots make a quick vegetarian pulao.", "indian", ["vegan", "vegetarian", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["mushrooms", "peas", "rice", "carrots"], ["20 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Salmon chickpea curry", "Salmon, chickpeas, tomatoes, and rice make a high-protein curry.", "indian", ["high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["salmon", "chickpeas", "tomatoes", "rice"], ["30 min", "High protein", "Gluten-free", "Indian"]),
+  recipe("Cauliflower tofu dal bowl", "Cauliflower, tofu, lentils, and rice make a vegan protein bowl.", "indian", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["cauliflower", "tofu", "lentils", "rice"], ["32 min", "Vegan", "Gluten-free", "High protein"]),
+
+  recipe("Chicken broccoli potato soup", "Chicken, broccoli, potatoes, and carrots make a hearty soup.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["chicken", "broccoli", "potatoes", "carrots"], ["32 min", "High protein", "Gluten-free", "Low cost"]),
+  recipe("Vegan bean sloppy joes", "Beans, tomatoes, peppers, and bread make low-cost vegan sloppy joes.", "american", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["beans", "tomatoes", "peppers", "bread"], ["25 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Egg spinach potato skillet", "Eggs, spinach, potatoes, and peppers cook into a quick breakfast skillet.", "american", ["vegetarian", "high-protein", "gluten-free", "quick", "low-cost"], ["dairy-free", "nut-free"], ["eggs", "spinach", "potatoes", "peppers"], ["18 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Turkey corn pasta salad", "Turkey, corn, pasta, cucumber, and tomatoes make a chilled protein salad.", "american", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["turkey", "corn", "pasta", "cucumber"], ["18 min", "High protein", "Quick", "American"]),
+  recipe("Salmon cucumber toast", "Salmon, cucumber, tomatoes, and bread make a fast high-protein toast.", "american", ["high-protein", "quick"], ["dairy-free", "nut-free"], ["salmon", "cucumber", "tomatoes", "bread"], ["10 min", "High protein", "Quick", "American"]),
+  recipe("Beef bean rice casserole", "Beef, beans, rice, tomatoes, and peppers bake into a filling casserole.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["beef", "beans", "rice", "tomatoes"], ["38 min", "High protein", "Gluten-free", "Low cost"]),
+  recipe("Tofu sweet potato salad", "Tofu, sweet potatoes, lettuce, cucumber, and tomatoes make a vegan salad.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["tofu", "sweet potato", "lettuce", "cucumber"], ["20 min", "Vegan", "Gluten-free", "Quick"]),
+  recipe("Tuna chickpea melt", "Tuna, chickpeas, tomatoes, cheese, and bread make a protein melt.", "american", ["high-protein", "quick", "low-cost"], ["nut-free"], ["tuna", "chickpeas", "cheese", "bread"], ["14 min", "High protein", "Quick", "Low cost"]),
+  recipe("Lentil tomato mac", "Lentils, pasta, tomatoes, and carrots make a low-cost plant protein mac.", "american", ["vegan", "vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["lentils", "pasta", "tomatoes", "carrots"], ["28 min", "Vegan", "High protein", "Low cost"]),
+  recipe("Shrimp corn lettuce cups", "Shrimp, corn, lettuce, tomatoes, and cucumber make quick cups.", "american", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["shrimp", "corn", "lettuce", "tomatoes"], ["14 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("Chicken avocado grain bowl", "Chicken, avocado, quinoa, cucumber, and tomatoes make a fresh bowl.", "american", ["high-protein", "gluten-free", "quick"], ["dairy-free", "nut-free"], ["chicken", "avocado", "quinoa", "cucumber"], ["20 min", "High protein", "Gluten-free", "Quick"]),
+  recipe("White bean mushroom pot pie", "White beans, mushrooms, carrots, peas, and pastry make a vegetarian pie.", "american", ["vegetarian", "high-protein", "low-cost"], ["dairy-free", "nut-free"], ["white beans", "mushrooms", "carrots", "peas"], ["40 min", "Vegetarian", "High protein", "Low cost"]),
+  recipe("Turkey kale quinoa soup", "Turkey, kale, quinoa, carrots, and tomatoes make a high-protein soup.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["turkey", "kale", "quinoa", "carrots"], ["32 min", "High protein", "Gluten-free", "Low cost"]),
+  recipe("BBQ tofu baked potatoes", "Tofu, potatoes, corn, tomatoes, and BBQ sauce make a vegan plate.", "american", ["vegan", "vegetarian", "high-protein", "gluten-free"], ["dairy-free", "nut-free"], ["tofu", "potatoes", "corn", "tomatoes"], ["30 min", "Vegan", "Gluten-free", "High protein"]),
+  recipe("Egg salad lettuce boats", "Eggs, lettuce, cucumber, potatoes, and yogurt dressing make quick boats.", "american", ["vegetarian", "high-protein", "gluten-free", "quick"], ["nut-free"], ["eggs", "lettuce", "cucumber", "greek yogurt"], ["12 min", "Vegetarian", "Gluten-free", "Quick"]),
+  recipe("Beef cabbage tomato skillet", "Beef, cabbage, tomatoes, potatoes, and peppers cook in one pan.", "american", ["high-protein", "gluten-free", "low-cost"], ["dairy-free", "nut-free"], ["beef", "cabbage", "tomatoes", "potatoes"], ["28 min", "High protein", "Gluten-free", "Low cost"])
 ];
 
 const defaultShoppingList = [
@@ -578,6 +907,11 @@ const state = {
   openInventoryZone: null,
   activeInventoryZone: null,
   receiptScanCount: 0,
+  activeRecipeKey: null,
+  ollamaIngredientMatches: new Map(),
+  ollamaIngredientPending: new Set(),
+  ollamaIngredientSupervisorAvailable: null,
+  pendingReceiptReview: null,
   search: "",
   recipeStatus: "Expanded local recipe catalog loaded. TheMealDB can still be fetched live."
 };
@@ -597,9 +931,16 @@ const authMessage = document.querySelector("#authMessage");
 const loginForm = document.querySelector("#loginForm");
 const signupForm = document.querySelector("#signupForm");
 const settingsForm = document.querySelector("#settingsForm");
+const dismissedRecipesList = document.querySelector("#dismissedRecipesList");
+const groceryQuantityAmountInput = document.querySelector("#groceryForm [name=\"quantityAmount\"]");
+const groceryQuantityUnitSelect = document.querySelector("#groceryForm [name=\"quantityUnit\"]");
 const toast = document.querySelector("#toast");
 const recipeModal = document.querySelector("#recipeModal");
 const recipeModalContent = document.querySelector("#recipeModalContent");
+const receiptReviewModal = document.querySelector("#receiptReviewModal");
+const receiptReviewContent = document.querySelector("#receiptReviewContent");
+const receiptScanLoading = document.querySelector("#receiptScanLoading");
+const receiptScanLoadingText = document.querySelector("#receiptScanLoadingText");
 let lastRecipeFocus = null;
 
 class MercadonaReceiptParser {
@@ -896,10 +1237,13 @@ function createDefaultData() {
     shoppingList: structuredClone(defaultShoppingList),
     recipeNlgRecipes: localRecipeCatalog(),
     mealDbRecipes: [],
-    savedKg: 4.8,
-    rescuedItems: 12,
+    dismissedRecipeKeys: [],
+    savedKg: 0,
+    rescuedItems: 0,
     lastExpiredDate: null,
     ecoScoreHistory: [],
+    impactVersion: 2,
+    tasteEvents: [],
     mealPlan: [
       { day: "Mon", title: "Spinach yogurt flatbread", note: "Uses yogurt and bread" },
       { day: "Tue", title: "Ginger mushroom rice bowl", note: "Uses cooked rice" },
@@ -920,7 +1264,7 @@ function normalizeInventoryItem(item) {
     id: item?.id || crypto.randomUUID(),
     name,
     place: normalizeStoragePlace(item?.place),
-    quantity: normalizeQuantityText(item?.quantity),
+    quantity: normalizeQuantity(item?.quantity),
     days,
     color: safeColor(item?.color, fallbackColor)
   };
@@ -963,6 +1307,46 @@ function normalizeRecipeRecord(recipe, fallbackSource = "Recipe source") {
     tags: Array.isArray(recipe?.tags) ? recipe.tags.map(String) : [],
     source: String(recipe?.source || fallbackSource).trim()
   };
+}
+
+function normalizeTasteEvent(event) {
+  const type = normalizeText(event?.type).replaceAll(" ", "_");
+  if (!type) return null;
+  const createdAt = String(event?.createdAt || localDateStr()).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(createdAt)) return null;
+
+  return {
+    type,
+    createdAt,
+    recipeKey: normalizeText(event?.recipeKey),
+    recipeTitle: String(event?.recipeTitle || "").replace(/\s+/g, " ").trim(),
+    cuisine: normalizeText(event?.cuisine),
+    diet: Array.isArray(event?.diet) ? event.diet.map(normalizeText).filter(Boolean) : [],
+    tags: Array.isArray(event?.tags) ? event.tags.map(normalizeText).filter(Boolean) : [],
+    ingredients: Array.isArray(event?.ingredients)
+      ? event.ingredients.map(primaryIngredientKey).filter(Boolean)
+      : [],
+    missingCount: nonNegativeNumber(event?.missingCount, 0),
+    readyCount: nonNegativeNumber(event?.readyCount, 0),
+    timeMinutes: nonNegativeNumber(event?.timeMinutes, 0)
+  };
+}
+
+function isLegacySampleImpactState(data, migrated) {
+  const rawSavedKg = Number(data?.savedKg);
+  const rawRescuedItems = Number(data?.rescuedItems);
+  const rawExpiredCount = data?.expiredRemovedCount === undefined ? 0 : Number(data.expiredRemovedCount);
+  const hasNoRealInventory = Array.isArray(migrated.items) && migrated.items.length === 0;
+  const hasNoRecordedExpiry = !data?.lastExpiredDate;
+  const hasLegacyHistory = !Array.isArray(data?.ecoScoreHistory) ||
+    data.ecoScoreHistory.every((entry) => Number(entry?.score) === 100);
+
+  return hasNoRealInventory &&
+    hasNoRecordedExpiry &&
+    rawSavedKg === 4.8 &&
+    rawRescuedItems === 12 &&
+    (!Number.isFinite(rawExpiredCount) || rawExpiredCount === 0) &&
+    hasLegacyHistory;
 }
 
 function loadUserData(email) {
@@ -1008,6 +1392,12 @@ function migrateUserData(data) {
   if (!Array.isArray(migrated.mealDbRecipes)) {
     migrated.mealDbRecipes = [];
   }
+  migrated.tasteEvents = Array.isArray(migrated.tasteEvents)
+    ? migrated.tasteEvents.map(normalizeTasteEvent).filter(Boolean).slice(-TASTE_EVENT_LIMIT)
+    : [];
+  migrated.dismissedRecipeKeys = Array.isArray(migrated.dismissedRecipeKeys)
+    ? [...new Set(migrated.dismissedRecipeKeys.map(normalizeText).filter(Boolean))]
+    : [];
   migrated.recipeNlgRecipes = dedupeRecipes([
     ...localRecipeCatalog(),
     ...migrated.recipeNlgRecipes
@@ -1018,7 +1408,7 @@ function migrateUserData(data) {
   migrated.savedKg = nonNegativeNumber(migrated.savedKg, 0);
   migrated.rescuedItems = Math.ceil(nonNegativeNumber(migrated.rescuedItems, 0));
   migrated.expiredRemovedCount = migrated.expiredRemovedCount === undefined
-    ? migrated.items.filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityToNumber(item.quantity), 0)
+    ? migrated.items.filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityImpactAmount(item.quantity), 0)
     : nonNegativeNumber(migrated.expiredRemovedCount, 0);
   migrated.ecoScoreHistory = Array.isArray(migrated.ecoScoreHistory)
     ? migrated.ecoScoreHistory
@@ -1028,6 +1418,13 @@ function migrateUserData(data) {
         }))
         .filter((entry) => /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && Number.isFinite(entry.score))
     : [];
+  if (isLegacySampleImpactState(data, migrated)) {
+    migrated.savedKg = 0;
+    migrated.rescuedItems = 0;
+    migrated.expiredRemovedCount = 0;
+    migrated.ecoScoreHistory = [];
+  }
+  migrated.impactVersion = 2;
   migrated.mealPlan = Array.isArray(migrated.mealPlan)
     ? migrated.mealPlan
         .map((meal) => ({
@@ -1096,19 +1493,8 @@ function expiringItems() {
   return sortedItems().filter((item) => normalizeDays(item.days) <= 5);
 }
 
-function quantityToNumber(quantityText) {
-  // Example inputs: "5 units", "2 cans", "1 pack", "1 knob", "750 g"...
-  // We only need a simple multiplier for impact counters.
-  const text = String(quantityText || "").trim();
-  if (!text) return 1;
-
-  // Grab the first number-like token (supports decimals and comma decimals)
-  const match = text.match(/(-?\d+(?:[\.,]\d+)?)/);
-  if (!match) return 1;
-
-  const raw = match[1].replace(/,/g, ".");
-  const value = Number.parseFloat(raw);
-  return Number.isFinite(value) && value > 0 ? value : 1;
+function quantityToNumber(quantity) {
+  return normalizeQuantity(quantity).amount;
 }
 
 function ecoScore() {
@@ -1120,7 +1506,7 @@ function ecoScore() {
 
   // Quantity-weighted fallback while older states don't have expiredRemovedCount yet.
   const expiredCount = state.data.expiredRemovedCount === undefined
-    ? sortedItems().filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityToNumber(item.quantity), 0)
+    ? sortedItems().filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityImpactAmount(item.quantity), 0)
     : nonNegativeNumber(state.data.expiredRemovedCount, 0);
 
   const total = rescuedCount + expiredCount;
@@ -1146,14 +1532,166 @@ function computeStreak() {
 }
 
 function itemSubtitle(item) {
-  return `${item.place} item, ${item.quantity}, ${formatExpiryPhrase(item.days)}`;
+  return `${item.place} item, ${quantityDisplayText(item.quantity)}, ${formatExpiryPhrase(item.days)}`;
 }
 
 function normalizeText(value) {
   return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+}
+
+const INGREDIENT_STOP_WORDS = new Set([
+  "a", "an", "and", "bag", "bags", "bottle", "bottles", "box", "boxes", "bunch", "bunches",
+  "can", "cans", "carton", "cartons", "chopped", "container", "containers", "cooked", "cup",
+  "cups", "diced", "fresh", "frozen", "g", "gram", "grams", "ground", "jar", "jars", "kg",
+  "large", "l", "lb", "lbs", "medium", "minced", "ml", "of", "organic", "oz", "pack", "packs",
+  "piece", "pieces", "raw", "s", "small", "sliced", "the", "to", "whole"
+]);
+
+const INGREDIENT_ALIAS_GROUPS = [
+  ["lettuce", "lettuce", "lechuga", "iceberg lettuce", "lechuga iceberg", "romaine lettuce", "cos lettuce", "little gem", "cogollo"],
+  ["arugula", "arugula", "rocket", "rucula", "rugula"],
+  ["lambs lettuce", "lambs lettuce", "lamb lettuce", "canonigos", "canons"],
+  ["spinach", "spinach", "espinaca", "espinacas"],
+  ["tomato", "tomato", "tomatoes", "tomate", "tomates", "cherry tomato", "cherry tomatoes"],
+  ["pepper", "bell pepper", "red pepper", "green pepper", "yellow pepper", "pepper", "peppers", "pimiento", "pimientos"],
+  ["cucumber", "cucumber", "pepino", "pepinos"],
+  ["carrot", "carrot", "carrots", "zanahoria", "zanahorias"],
+  ["potato", "potato", "potatoes", "patata", "patatas", "papa", "papas"],
+  ["sweet potato", "sweet potato", "sweet potatoes", "boniato", "boniatos", "batata", "batatas"],
+  ["onion", "onion", "onions", "cebolla", "cebollas"],
+  ["garlic", "garlic", "ajo", "ajos"],
+  ["mushroom", "mushroom", "mushrooms", "champinon", "champinones", "seta", "setas"],
+  ["broccoli", "broccoli", "brocoli"],
+  ["avocado", "avocado", "avocados", "aguacate", "aguacates"],
+  ["chickpeas", "chickpea", "chickpeas", "garbanzo", "garbanzos"],
+  ["lentils", "lentil", "lentils", "lenteja", "lentejas"],
+  ["beans", "bean", "beans", "frijol", "frijoles", "judia", "judias", "alubia", "alubias"],
+  ["white beans", "white bean", "white beans", "alubia blanca", "alubias blancas", "judia blanca", "judias blancas"],
+  ["rice", "rice", "arroz"],
+  ["pasta", "pasta", "macaroni", "macarrones", "spaghetti", "espagueti", "espaguetis", "noodles"],
+  ["bread", "bread", "pan", "baguette", "loaf"],
+  ["croissant", "croissant", "croissants", "medialuna", "medialunas"],
+  ["egg", "egg", "eggs", "huevo", "huevos"],
+  ["milk", "milk", "leche"],
+  ["soy milk", "soy milk", "soy drink", "soja natural", "bebida de soja", "leche de soja"],
+  ["yogurt", "yogurt", "yogur", "yoghurt", "greek yogurt", "yogur griego"],
+  ["cheese", "cheese", "queso", "quesos"],
+  ["butter", "butter", "mantequilla"],
+  ["cream", "cream", "crema", "nata"],
+  ["chicken", "chicken", "pollo"],
+  ["beef", "beef", "ternera", "vacuno", "carne de vacuno"],
+  ["pork", "pork", "cerdo"],
+  ["ham", "ham", "jamon", "lacon"],
+  ["fish", "fish", "pescado"],
+  ["salmon", "salmon"],
+  ["tuna", "tuna", "atun"],
+  ["shrimp", "shrimp", "prawn", "prawns", "gamba", "gambas", "camaron", "camarones"],
+  ["flour", "flour", "harina"],
+  ["sugar", "sugar", "azucar"],
+  ["oil", "oil", "aceite", "olive oil", "aceite de oliva"],
+  ["vinegar", "vinegar", "vinagre"],
+  ["basil", "basil", "albahaca"],
+  ["parsley", "parsley", "perejil"],
+  ["cilantro", "cilantro", "coriander"],
+  ["lemon", "lemon", "lemons", "limon", "limones"],
+  ["lime", "lime", "limes", "lima", "limas"],
+  ["apple", "apple", "apples", "manzana", "manzanas"],
+  ["banana", "banana", "bananas", "platano", "platanos"],
+  ["orange", "orange", "oranges", "naranja", "naranjas"],
+  ["strawberry", "strawberry", "strawberries", "fresa", "fresas"],
+  ["grapes", "grape", "grapes", "uva", "uvas"],
+  ["truffle sauce", "truffle sauce", "salsa trufa", "salsa de trufa"],
+  ["soy sauce", "soy sauce", "salsa soja", "salsa de soja"]
+];
+
+function singularizeIngredientToken(token) {
+  if (token.length <= 3) return token;
+  if (token.endsWith("ies")) return `${token.slice(0, -3)}y`;
+  if (token.endsWith("oes")) return token.slice(0, -2);
+  if (/(ches|shes|sses|xes|zes)$/.test(token)) return token.slice(0, -2);
+  if (token.endsWith("s") && !token.endsWith("ss")) return token.slice(0, -1);
+  return token;
+}
+
+function ingredientTokens(value) {
+  return normalizeText(value)
+    .split(" ")
+    .map(singularizeIngredientToken)
+    .filter((token) => token && !INGREDIENT_STOP_WORDS.has(token) && !/^\d+$/.test(token));
+}
+
+function tokenPhraseContains(haystackTokens, needleTokens) {
+  if (!haystackTokens.length || !needleTokens.length || needleTokens.length > haystackTokens.length) return false;
+  return haystackTokens.some((_, index) =>
+    needleTokens.every((token, offset) => haystackTokens[index + offset] === token)
+  );
+}
+
+function canonicalIngredientKeys(value) {
+  const tokens = ingredientTokens(value);
+  if (!tokens.length) return new Set();
+
+  return INGREDIENT_ALIAS_GROUPS.reduce((keys, group) => {
+    const [canonical, ...aliases] = group;
+    const allAliases = [canonical, ...aliases];
+    if (allAliases.some((alias) => tokenPhraseContains(tokens, ingredientTokens(alias)))) {
+      keys.add(canonical);
+    }
+    return keys;
+  }, new Set());
+}
+
+function primaryIngredientKey(value) {
+  const keys = [...canonicalIngredientKeys(value)];
+  if (keys.length) return keys.sort((a, b) => b.length - a.length || a.localeCompare(b))[0];
+  return ingredientTokens(value).join(" ");
+}
+
+function ingredientTextMatch(left, right) {
+  const leftTokens = ingredientTokens(left);
+  const rightTokens = ingredientTokens(right);
+  if (!leftTokens.length || !rightTokens.length) return false;
+
+  const leftKey = primaryIngredientKey(left);
+  const rightKey = primaryIngredientKey(right);
+  if (leftKey && rightKey && leftKey === rightKey) return true;
+
+  const leftKeys = canonicalIngredientKeys(left);
+  const rightKeys = canonicalIngredientKeys(right);
+  if ([...leftKeys].some((key) => rightKeys.has(key))) return true;
+
+  return tokenPhraseContains(leftTokens, rightTokens) || tokenPhraseContains(rightTokens, leftTokens);
+}
+
+function ingredientPairKey(inventoryItem, recipeIngredient) {
+  return [
+    primaryIngredientKey(inventoryItem),
+    primaryIngredientKey(recipeIngredient),
+    normalizeText(inventoryItem),
+    normalizeText(recipeIngredient)
+  ].join("::");
+}
+
+function cachedOllamaIngredientMatch(inventoryItem, recipeIngredient) {
+  const decision = state.ollamaIngredientMatches.get(ingredientPairKey(inventoryItem, recipeIngredient));
+  return Boolean(decision?.match && nonNegativeNumber(decision.confidence, 0) >= 0.62);
+}
+
+function deterministicInventoryMatch(ingredient) {
+  if (!state.data || !normalizeText(ingredient)) return false;
+  return state.data.items.some((item) => ingredientTextMatch(item.name, ingredient));
+}
+
+function supervisedInventoryMatch(ingredient) {
+  if (!state.data || !normalizeText(ingredient)) return false;
+  return state.data.items.some((item) =>
+    ingredientTextMatch(item.name, ingredient) || cachedOllamaIngredientMatch(item.name, ingredient)
+  );
 }
 
 function recipeKey(recipe) {
@@ -1170,8 +1708,8 @@ function dedupeRecipes(recipes) {
       byTitle.set(key, recipe);
       return;
     }
-    const existingIngredients = new Set(existing.ingredients.map(normalizeText));
-    const overlap = recipe.ingredients.filter((ingredient) => existingIngredients.has(normalizeText(ingredient))).length;
+    const existingIngredients = new Set(existing.ingredients.map(primaryIngredientKey));
+    const overlap = recipe.ingredients.filter((ingredient) => existingIngredients.has(primaryIngredientKey(ingredient))).length;
     if (overlap >= 2) return;
     byTitle.set(`${key}-${recipe.source || "source"}`, recipe);
   });
@@ -1185,9 +1723,19 @@ function recipePool() {
   ]);
 }
 
+function dismissedRecipeKeySet() {
+  return new Set(
+    (state.data?.dismissedRecipeKeys || [])
+      .map(normalizeText)
+      .filter(Boolean)
+  );
+}
+
 function compatibleRecipes() {
   const preferences = state.currentUser?.preferences || DEFAULT_PREFERENCES;
+  const dismissedKeys = dismissedRecipeKeySet();
   return recipePool().filter((recipe) => {
+    if (dismissedKeys.has(recipeKey(recipe))) return false;
     if (preferences.diet.includes("vegan") && !recipe.diet.includes("vegan")) return false;
     if (preferences.diet.includes("vegetarian") && !recipe.diet.some((tag) => tag === "vegetarian" || tag === "vegan")) return false;
     if (preferences.diet.includes("gluten-free") && !recipe.diet.includes("gluten-free")) return false;
@@ -1195,12 +1743,217 @@ function compatibleRecipes() {
   });
 }
 
-function recommendedRecipes(limit = RECIPE_RECOMMENDATION_LIMIT) {
+function addWeightedSignal(map, key, weight) {
+  const normalizedKey = normalizeText(key);
+  if (!normalizedKey || !Number.isFinite(weight) || weight <= 0) return;
+  map[normalizedKey] = (map[normalizedKey] || 0) + weight;
+}
+
+function tasteEventWeight(type) {
+  return {
+    recipe_opened: 1,
+    recipe_ingredient_added: 2.8,
+    recipe_missing_added: 3.5,
+    inventory_used: 1.4
+  }[type] || 0.5;
+}
+
+function tasteEventRecencyWeight(createdAt) {
+  const eventDate = new Date(`${createdAt}T00:00:00`);
+  if (!Number.isFinite(eventDate.getTime())) return 0.5;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const ageDays = Math.max(0, Math.floor((today - eventDate) / 86400000));
+  return Math.max(0.35, 1 - ageDays / 90);
+}
+
+function recipeTimeMinutes(recipe) {
+  const label = recipeTimeLabel(recipe);
+  const match = String(label || "").match(/\d+/);
+  return match ? Number.parseInt(match[0], 10) : 30;
+}
+
+function recipeTasteSnapshot(recipe, overrides = {}) {
+  const coverage = recipeCoverage(recipe);
+  return {
+    recipeKey: recipeKey(recipe),
+    recipeTitle: recipe.title,
+    cuisine: recipe.cuisine,
+    diet: recipe.diet || [],
+    tags: [...(recipe.tags || []), ...(recipe.diet || [])],
+    ingredients: uniqueRecipeIngredients(recipe),
+    missingCount: coverage.missing,
+    readyCount: coverage.ready,
+    timeMinutes: recipeTimeMinutes(recipe),
+    ...overrides
+  };
+}
+
+function recordTasteEvent(event, { persist = true } = {}) {
+  if (!state.data) return;
+  const normalizedEvent = normalizeTasteEvent({
+    createdAt: localDateStr(),
+    ...event
+  });
+  if (!normalizedEvent) return;
+
+  if (!Array.isArray(state.data.tasteEvents)) state.data.tasteEvents = [];
+  const lastEvent = state.data.tasteEvents[state.data.tasteEvents.length - 1];
+  const isDuplicateOpen = lastEvent &&
+    normalizedEvent.type === "recipe_opened" &&
+    lastEvent.type === normalizedEvent.type &&
+    lastEvent.recipeKey === normalizedEvent.recipeKey &&
+    lastEvent.createdAt === normalizedEvent.createdAt;
+  if (isDuplicateOpen) return;
+
+  state.data.tasteEvents.push(normalizedEvent);
+  if (state.data.tasteEvents.length > TASTE_EVENT_LIMIT) {
+    state.data.tasteEvents.splice(0, state.data.tasteEvents.length - TASTE_EVENT_LIMIT);
+  }
+  if (persist) saveUserData();
+}
+
+function recordRecipeTasteEvent(type, recipe, overrides = {}, options = {}) {
+  if (!recipe) return;
+  recordTasteEvent({
+    type,
+    ...recipeTasteSnapshot(recipe, overrides)
+  }, options);
+}
+
+function learnedTasteProfile() {
+  const profile = {
+    cuisines: {},
+    tags: {},
+    ingredients: {},
+    recentRecipeKeys: new Set(),
+    averageMissingCount: null,
+    averageTimeMinutes: null,
+    eventCount: 0
+  };
+
+  const events = Array.isArray(state.data?.tasteEvents) ? state.data.tasteEvents : [];
+  let missingWeight = 0;
+  let missingTotal = 0;
+  let timeWeight = 0;
+  let timeTotal = 0;
+
+  events.forEach((event, index) => {
+    const weight = tasteEventWeight(event.type) * tasteEventRecencyWeight(event.createdAt);
+    if (weight <= 0) return;
+    profile.eventCount += 1;
+
+    addWeightedSignal(profile.cuisines, event.cuisine, weight);
+    [...(event.diet || []), ...(event.tags || [])].forEach((tag) => addWeightedSignal(profile.tags, tag, weight));
+    (event.ingredients || []).forEach((ingredient) => addWeightedSignal(profile.ingredients, ingredient, weight));
+
+    if (event.recipeKey && index >= Math.max(0, events.length - 12)) {
+      profile.recentRecipeKeys.add(event.recipeKey);
+    }
+    if (Number.isFinite(event.missingCount) && event.type.startsWith("recipe_")) {
+      missingTotal += event.missingCount * weight;
+      missingWeight += weight;
+    }
+    if (Number.isFinite(event.timeMinutes) && event.timeMinutes > 0 && event.type.startsWith("recipe_")) {
+      timeTotal += event.timeMinutes * weight;
+      timeWeight += weight;
+    }
+  });
+
+  profile.averageMissingCount = missingWeight ? missingTotal / missingWeight : null;
+  profile.averageTimeMinutes = timeWeight ? timeTotal / timeWeight : null;
+  return profile;
+}
+
+function weightedPreferenceScore(map, key, multiplier = 2.5, cap = 10) {
+  const weight = map[normalizeText(key)] || 0;
+  return Math.min(cap, Math.sqrt(weight) * multiplier);
+}
+
+function learnedRecipeScore(recipe, coverage, profile) {
+  if (!profile.eventCount) return { score: 0, signals: [] };
+
+  const signals = [];
+  let score = 0;
+  const cuisineScore = weightedPreferenceScore(profile.cuisines, recipe.cuisine, 2.7, 9);
+  if (cuisineScore > 0) {
+    score += cuisineScore;
+    signals.push({ type: "cuisine", label: formatPreference(recipe.cuisine), score: cuisineScore });
+  }
+
+  const tagScore = [...(recipe.tags || []), ...(recipe.diet || [])]
+    .reduce((sum, tag) => sum + weightedPreferenceScore(profile.tags, tag, 1.4, 4), 0);
+  if (tagScore > 0) {
+    score += Math.min(10, tagScore);
+    signals.push({ type: "style", label: "recent style", score: tagScore });
+  }
+
+  const ingredientSignals = uniqueRecipeIngredients(recipe)
+    .map((ingredient) => ({
+      ingredient,
+      score: weightedPreferenceScore(profile.ingredients, primaryIngredientKey(ingredient), 2.2, 6)
+    }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+  const ingredientScore = Math.min(14, ingredientSignals.reduce((sum, entry) => sum + entry.score, 0));
+  if (ingredientScore > 0) {
+    score += ingredientScore;
+    signals.push({ type: "ingredient", label: ingredientSignals[0].ingredient, score: ingredientScore });
+  }
+
+  if (profile.averageMissingCount !== null) {
+    if (coverage.missing <= Math.ceil(profile.averageMissingCount)) {
+      score += 4;
+      signals.push({ type: "friction", label: "low shopping effort", score: 4 });
+    } else if (coverage.missing > profile.averageMissingCount + 2) {
+      score -= 5;
+    }
+  }
+
+  const minutes = recipeTimeMinutes(recipe);
+  if (profile.averageTimeMinutes !== null && minutes > 0) {
+    if (minutes <= profile.averageTimeMinutes + 5) {
+      score += 3;
+      signals.push({ type: "time", label: `${minutes} min`, score: 3 });
+    } else if (minutes > profile.averageTimeMinutes + 15) {
+      score -= 4;
+    }
+  }
+
+  if (profile.recentRecipeKeys.has(recipeKey(recipe))) {
+    score -= 2;
+  }
+
+  return { score, signals };
+}
+
+function kitchenMatchReason(recipe, coverage, priorityItems, learnedSignals) {
+  const recipeIngredients = uniqueRecipeIngredients(recipe);
+  const expiringMatch = priorityItems.find((item) =>
+    item.days <= 3 && recipeIngredients.some((ingredient) => ingredientTextMatch(ingredient, item.name))
+  );
+  if (expiringMatch) return `Uses ${expiringMatch.name} before it expires.`;
+
+  const ingredientSignal = learnedSignals.find((signal) => signal.type === "ingredient");
+  if (ingredientSignal) return `Personal match: you often choose ${ingredientSignal.label}.`;
+
+  const cuisineSignal = learnedSignals.find((signal) => signal.type === "cuisine");
+  if (cuisineSignal) return `Personal match: recent ${cuisineSignal.label} choices.`;
+
+  const frictionSignal = learnedSignals.find((signal) => signal.type === "friction");
+  if (frictionSignal && coverage.total) return `Personal match: ${coverage.missing} missing ingredient${coverage.missing === 1 ? "" : "s"}.`;
+
+  if (coverage.ready > 0) return `${coverage.ready}/${coverage.total} ingredients already in your kitchen.`;
+  return "Balanced match for your settings.";
+}
+
+function scoredRecommendedRecipes(limit = RECIPE_RECOMMENDATION_LIMIT) {
   const preferences = state.currentUser?.preferences || DEFAULT_PREFERENCES;
   const priorityItems = sortedItems().slice(0, 10).map((item) => ({
-    name: normalizeText(item.name),
+    name: item.name,
     days: normalizeDays(item.days)
-  })).filter((item) => item.name);
+  })).filter((item) => normalizeText(item.name));
+  const profile = learnedTasteProfile();
   const scored = compatibleRecipes().map((recipe) => {
     const cuisineScore = preferences.cuisine.includes(recipe.cuisine) ? 12 : 0;
     const dietScore = preferences.diet.reduce((score, tag) => {
@@ -1208,22 +1961,32 @@ function recommendedRecipes(limit = RECIPE_RECOMMENDATION_LIMIT) {
       return score + (recipe.diet.includes(tag) ? 5 : 0);
     }, 0);
     const restrictionScore = preferences.restriction.reduce((score, tag) => score + (recipe.restrictions.includes(tag) ? 3 : 0), 0);
-    const recipeIngredients = recipe.ingredients.map(normalizeText).filter(Boolean);
+    const recipeIngredients = recipe.ingredients.map((ingredient) => String(ingredient || "").trim()).filter(Boolean);
     const ingredientScore = recipeIngredients.reduce((score, ingredient) => {
-      const match = priorityItems.find((item) => ingredient.includes(item.name) || item.name.includes(ingredient));
+      const match = priorityItems.find((item) => ingredientTextMatch(ingredient, item.name));
       if (!match) return score;
       const expiryBoost = match.days <= 1 ? 7 : match.days <= 3 ? 5 : match.days <= 7 ? 3 : 1;
       return score + 8 + expiryBoost;
     }, 0);
     const coverageScore = priorityItems.length
-      ? recipeIngredients.filter((ingredient) => priorityItems.some((item) => ingredient.includes(item.name) || item.name.includes(ingredient))).length * 2
+      ? recipeIngredients.filter((ingredient) => priorityItems.some((item) => ingredientTextMatch(ingredient, item.name))).length * 2
       : 0;
-    return { recipe, score: cuisineScore + dietScore + restrictionScore + ingredientScore + coverageScore };
+    const coverage = recipeCoverage(recipe);
+    const learned = learnedRecipeScore(recipe, coverage, profile);
+    return {
+      recipe,
+      score: cuisineScore + dietScore + restrictionScore + ingredientScore + coverageScore + learned.score,
+      reason: kitchenMatchReason(recipe, coverage, priorityItems, learned.signals),
+      learnedScore: learned.score
+    };
   });
   return scored
     .sort((a, b) => b.score - a.score || a.recipe.title.localeCompare(b.recipe.title))
-    .slice(0, limit)
-    .map((entry) => entry.recipe);
+    .slice(0, limit);
+}
+
+function recommendedRecipes(limit = RECIPE_RECOMMENDATION_LIMIT) {
+  return scoredRecommendedRecipes(limit).map((entry) => entry.recipe);
 }
 
 function findRecipeByKey(key) {
@@ -1235,7 +1998,7 @@ function findRecipeByKey(key) {
 function uniqueRecipeIngredients(recipe) {
   const seen = new Set();
   return (recipe.ingredients || []).map((ingredient) => String(ingredient || "").replace(/\s+/g, " ").trim()).filter((ingredient) => {
-    const key = normalizeText(ingredient);
+    const key = primaryIngredientKey(ingredient);
     if (!key || seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -1243,12 +2006,10 @@ function uniqueRecipeIngredients(recipe) {
 }
 
 function activeShoppingEntryFor(name) {
-  const needle = normalizeText(name);
-  if (!needle || !state.data) return null;
+  if (!normalizeText(name) || !state.data) return null;
   return state.data.shoppingList.find((entry) => {
     if (normalizeShoppingStatus(entry.status) === "bought") return false;
-    const haystack = normalizeText(entry.item);
-    return haystack === needle || haystack.includes(needle) || needle.includes(haystack);
+    return ingredientTextMatch(entry.item, name);
   }) || null;
 }
 
@@ -1268,6 +2029,85 @@ function recipeIngredientState(ingredient) {
 
 function recipeIngredientsToBuy(recipe) {
   return uniqueRecipeIngredients(recipe).filter((ingredient) => recipeIngredientState(ingredient).status === "missing");
+}
+
+function collectOllamaIngredientReviewPairs(recipes, maxPairs = 40) {
+  if (!state.data || state.ollamaIngredientSupervisorAvailable === false) return [];
+  const inventoryItems = state.data.items.slice(0, 30);
+  if (!inventoryItems.length) return [];
+
+  const pairs = [];
+  const seenIngredients = new Set();
+  recipes.forEach((recipe) => {
+    uniqueRecipeIngredients(recipe).forEach((ingredient) => {
+      const ingredientKey = primaryIngredientKey(ingredient);
+      if (!ingredientKey || seenIngredients.has(ingredientKey)) return;
+      seenIngredients.add(ingredientKey);
+      if (deterministicInventoryMatch(ingredient)) return;
+
+      inventoryItems.forEach((item) => {
+        if (pairs.length >= maxPairs) return;
+        const id = ingredientPairKey(item.name, ingredient);
+        if (!id || state.ollamaIngredientMatches.has(id) || state.ollamaIngredientPending.has(id)) return;
+        pairs.push({
+          id,
+          inventoryItem: item.name,
+          inventoryPlace: item.place,
+          inventoryQuantity: quantityDisplayText(item.quantity),
+          recipeIngredient: ingredient
+        });
+      });
+    });
+  });
+  return pairs;
+}
+
+async function scheduleOllamaIngredientReview(recipes) {
+  if (!Array.isArray(recipes) || !recipes.length || state.ollamaIngredientSupervisorAvailable === false) return;
+  const pairs = collectOllamaIngredientReviewPairs(recipes);
+  if (!pairs.length) return;
+
+  pairs.forEach((pair) => state.ollamaIngredientPending.add(pair.id));
+  try {
+    const response = await fetch("/api/ingredient-match", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ language: currentAppLanguage(), pairs })
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload) return;
+    if (payload.enabled === false) {
+      state.ollamaIngredientSupervisorAvailable = false;
+      return;
+    }
+
+    state.ollamaIngredientSupervisorAvailable = true;
+    let changed = false;
+    (payload.matches || []).forEach((match) => {
+      if (!match?.id) return;
+      const previous = state.ollamaIngredientMatches.get(match.id);
+      const decision = {
+        match: Boolean(match.match),
+        confidence: nonNegativeNumber(match.confidence, 0),
+        substitute: Boolean(match.substitute),
+        reason: String(match.reason || "").trim()
+      };
+      state.ollamaIngredientMatches.set(match.id, decision);
+      if (decision.match && !previous?.match) changed = true;
+    });
+
+    if (changed) {
+      renderRecipes();
+      if (state.activeRecipeKey && recipeModal && !recipeModal.classList.contains("is-hidden")) {
+        const activeRecipe = findRecipeByKey(state.activeRecipeKey);
+        if (activeRecipe) renderRecipeDetail(activeRecipe);
+      }
+    }
+  } catch (error) {
+    console.warn("Ollama ingredient supervisor skipped:", error);
+  } finally {
+    pairs.forEach((pair) => state.ollamaIngredientPending.delete(pair.id));
+  }
 }
 
 function recipeCoverage(recipe) {
@@ -1465,14 +2305,18 @@ function renderMetrics() {
   const score = ecoScore();
   document.querySelector("#metricTracked").textContent = state.data.items.length;
   document.querySelector("#metricExpiring").textContent = expiringItems().length;
+  const savedKg = nonNegativeNumber(state.data.savedKg, 0);
   const rescuedCount = nonNegativeNumber(state.data.rescuedItems, 0);
-  document.querySelector("#impactRescued").textContent = rescuedCount;
+  const savedKgEl = document.querySelector("#impactSavedKg");
+  if (savedKgEl) savedKgEl.textContent = `${formatQuantityNumber(savedKg)} kg`;
+  const rescuedEl = document.querySelector("#impactRescued");
+  if (rescuedEl) rescuedEl.textContent = formatQuantityNumber(rescuedCount);
 
   // Impact page counters should match dashboard metrics.
   const expiredCount = state.data.expiredRemovedCount === undefined
-    ? expiringItems().filter((item) => normalizeDays(item.days) < 0).length
+    ? expiringItems().filter((item) => normalizeDays(item.days) < 0).reduce((sum, item) => sum + quantityImpactAmount(item.quantity), 0)
     : nonNegativeNumber(state.data.expiredRemovedCount, 0);
-  document.querySelector("#impactSaved").textContent = expiredCount;
+  document.querySelector("#impactSaved").textContent = formatQuantityNumber(expiredCount);
 
   document.querySelector("#metricScore").textContent = score;
   document.querySelector("#impactScore").textContent = score;
@@ -1619,7 +2463,7 @@ function renderInventory() {
   const search = normalizeText(state.search);
   const rows = sortedItems().filter((item) => {
     if (!search) return true;
-    return normalizeText(`${item.name} ${item.quantity} ${item.place}`).includes(search);
+    return normalizeText(`${item.name} ${quantityDisplayText(item.quantity)} ${item.place}`).includes(search);
   });
   const zones = inventoryZones();
 
@@ -1699,7 +2543,7 @@ function renderInventory() {
         <span class="storage-item-icon" style="--item-color:${expired ? "#222" : safeColor(item.color)}" aria-hidden="true">${escapeHtml(initial)}</span>
         <div class="storage-item-copy">
           <strong>${escapeHtml(item.name)}</strong>
-          <p>${escapeHtml(item.quantity)}</p>
+          <p>${escapeHtml(quantityDisplayText(item.quantity))}</p>
         </div>
         <div class="storage-item-meta">
           <span class="storage-badge ${expired ? "is-danger" : soon ? "is-warning" : ""}">${escapeHtml(formatDaysLabel(days))}</span>
@@ -2006,20 +2850,25 @@ function renderRecipeDetail(recipe) {
     </div>
 
     <div class="recipe-detail-actions">
+      <button class="ghost-button recipe-dismiss-button" type="button" data-recipe-dismiss="${escapeHtml(recipeKeyValue)}">
+        Not interested
+      </button>
       <button class="ghost-button" type="button" data-recipe-close>Close</button>
       <button class="primary-button" type="button" data-recipe-shopping="${escapeHtml(recipeKeyValue)}" ${missingIngredients.length ? "" : "disabled"}>
         ${escapeHtml(actionLabel)}
       </button>
     </div>
   `;
+  scheduleOllamaIngredientReview([recipe]);
 }
 
 function addRecipeIngredientToShopping(key, ingredient) {
   const recipe = findRecipeByKey(key);
   if (!recipe) return;
 
-  const cleanIngredient = uniqueRecipeIngredients(recipe).find((entry) => normalizeText(entry) === normalizeText(ingredient));
+  const cleanIngredient = uniqueRecipeIngredients(recipe).find((entry) => ingredientTextMatch(entry, ingredient));
   if (!cleanIngredient) return;
+  const missingCount = recipeIngredientsToBuy(recipe).length;
 
   if (hasInventoryItem(cleanIngredient)) {
     NotificationSystem.notifyInfo(`${cleanIngredient} is already in your kitchen.`);
@@ -2040,6 +2889,10 @@ function addRecipeIngredientToShopping(key, ingredient) {
     source: recipe.title,
     status: "need"
   });
+  recordRecipeTasteEvent("recipe_ingredient_added", recipe, {
+    ingredients: [cleanIngredient],
+    missingCount
+  }, { persist: false });
 
   saveUserData();
   renderAll();
@@ -2051,6 +2904,8 @@ function openRecipeDetail(key, trigger = null) {
   const recipe = findRecipeByKey(key);
   if (!recipe || !recipeModal) return;
   lastRecipeFocus = trigger || document.activeElement;
+  state.activeRecipeKey = recipeKey(recipe);
+  recordRecipeTasteEvent("recipe_opened", recipe);
   renderRecipeDetail(recipe);
   recipeModal.classList.remove("is-hidden");
   recipeModal.querySelector(".recipe-modal-close")?.focus();
@@ -2063,6 +2918,71 @@ function closeRecipeDetail() {
     lastRecipeFocus.focus();
   }
   lastRecipeFocus = null;
+  state.activeRecipeKey = null;
+}
+
+function recipeTitleFromKey(key) {
+  return normalizeText(key)
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => `${word.charAt(0).toUpperCase()}${word.slice(1)}`)
+    .join(" ");
+}
+
+function dismissedRecipeEntries() {
+  const keys = (state.data?.dismissedRecipeKeys || [])
+    .map(normalizeText)
+    .filter(Boolean);
+  const recipesByKey = new Map(recipePool().map((recipe) => [recipeKey(recipe), recipe]));
+  return [...new Set(keys)].map((key) => {
+    const recipe = recipesByKey.get(key);
+    return {
+      key,
+      recipe,
+      title: recipe?.title || recipeTitleFromKey(key),
+      body: recipe?.body || "This recipe is currently hidden from recommendations.",
+      tags: recipe ? recipeDisplayTags(recipe).slice(0, 4) : ["Hidden"]
+    };
+  });
+}
+
+function dismissRecipe(key) {
+  const recipe = findRecipeByKey(key);
+  if (!recipe || !state.data) return;
+
+  const normalizedKey = recipeKey(recipe);
+  if (!Array.isArray(state.data.dismissedRecipeKeys)) {
+    state.data.dismissedRecipeKeys = [];
+  }
+  if (!state.data.dismissedRecipeKeys.includes(normalizedKey)) {
+    state.data.dismissedRecipeKeys.push(normalizedKey);
+  }
+
+  state.data.mealPlan = (state.data.mealPlan || [])
+    .filter((meal) => normalizeText(meal.title) !== normalizedKey);
+
+  if (state.activeRecipeKey === normalizedKey) {
+    closeRecipeDetail();
+  }
+
+  saveUserData();
+  renderAll();
+  NotificationSystem.notifyInfo(`${recipe.title} hidden from future recommendations.`);
+}
+
+function restoreDismissedRecipe(key) {
+  if (!state.data) return;
+  const normalizedKey = normalizeText(key);
+  if (!normalizedKey || !Array.isArray(state.data.dismissedRecipeKeys)) return;
+
+  const restoredEntry = dismissedRecipeEntries().find((entry) => entry.key === normalizedKey);
+  state.data.dismissedRecipeKeys = state.data.dismissedRecipeKeys
+    .map(normalizeText)
+    .filter((entryKey) => entryKey && entryKey !== normalizedKey);
+
+  saveUserData();
+  renderAll();
+  NotificationSystem.notifySuccess(`${restoredEntry?.title || recipeTitleFromKey(normalizedKey)} restored to recommendations.`);
 }
 
 function addMissingRecipeIngredients(key) {
@@ -2074,6 +2994,7 @@ function addMissingRecipeIngredients(key) {
     renderRecipeDetail(recipe);
     return;
   }
+  const missingCount = missingIngredients.length;
 
   missingIngredients.forEach((ingredient) => {
     upsertShoppingItem({
@@ -2085,6 +3006,10 @@ function addMissingRecipeIngredients(key) {
       status: "need"
     });
   });
+  recordRecipeTasteEvent("recipe_missing_added", recipe, {
+    ingredients: missingIngredients,
+    missingCount
+  }, { persist: false });
 
   saveUserData();
   renderAll();
@@ -2094,13 +3019,14 @@ function addMissingRecipeIngredients(key) {
 
 
 function renderRecipes() {
-  const recommendations = recommendedRecipes();
+  const recommendations = scoredRecommendedRecipes();
   document.querySelector("#recipePreferenceSummary").textContent = preferenceSummary();
   document.querySelector("#recipeSourceSummary").textContent =
     recommendations.length
-      ? `Showing ${recommendations.length} recipes that best match your settings and kitchen.`
+      ? `Showing ${recommendations.length} recipes that best match your settings, kitchen, and recent choices.`
       : "No recipe matches right now. Try relaxing one restriction in Settings.";
-  document.querySelector("#recipeGrid").innerHTML = recommendations.map((recipe, index) => {
+  document.querySelector("#recipeGrid").innerHTML = recommendations.map((entry, index) => {
+    const recipe = entry.recipe;
     const ingredients = recipeIngredientSummary(recipe);
     const key = recipeKey(recipe);
     return `
@@ -2108,6 +3034,7 @@ function renderRecipes() {
         <div>
           <strong>${escapeHtml(recipe.title)}</strong>
           <p>${escapeHtml(recipe.body)}</p>
+          <p class="recipe-personal-reason">${escapeHtml(entry.reason)}</p>
           ${ingredients ? `<p class="recipe-ingredients">Uses: ${escapeHtml(ingredients)}</p>` : ""}
         </div>
         <footer>
@@ -2117,15 +3044,38 @@ function renderRecipes() {
           <button class="ghost-button compact recipe-detail-button" type="button" data-recipe-open="${escapeHtml(key)}">
             View details
           </button>
+          <button class="ghost-button compact recipe-dismiss-button" type="button" data-recipe-dismiss="${escapeHtml(key)}" aria-label="Hide ${escapeHtml(recipe.title)} from recommendations">
+            Hide
+          </button>
         </div>
       </article>
     `;
   }).join("") || `<p class="empty-state">No recipes match these preferences yet. Try relaxing one restriction in Settings.</p>`;
+  scheduleOllamaIngredientReview(recommendations.map((entry) => entry.recipe));
 }
 
 function renderSettings() {
   if (!state.currentUser) return;
   setPreferenceFormValues(settingsForm, state.currentUser.preferences);
+  if (!dismissedRecipesList) return;
+
+  const dismissedRecipes = dismissedRecipeEntries();
+  dismissedRecipesList.innerHTML = dismissedRecipes.length
+    ? dismissedRecipes.map((entry) => `
+      <article class="dismissed-recipe-row">
+        <div>
+          <strong>${escapeHtml(entry.title)}</strong>
+          <p>${escapeHtml(entry.body)}</p>
+          <div class="dismissed-recipe-tags">
+            ${entry.tags.map((tag) => `<span>${escapeHtml(tag)}</span>`).join("")}
+          </div>
+        </div>
+        <button class="ghost-button compact" type="button" data-recipe-restore="${escapeHtml(entry.key)}">
+          Restore
+        </button>
+      </article>
+    `).join("")
+    : `<p class="empty-state">No dismissed recipes yet.</p>`;
 }
 
 function renderShoppingList() {
@@ -2214,18 +3164,49 @@ function setView(view) {
 }
 
 
+function syncInventoryQuantityInputControls() {
+  if (!groceryQuantityAmountInput || !groceryQuantityUnitSelect) return;
+  const config = quantityInputConfigForUnit(groceryQuantityUnitSelect.value);
+  groceryQuantityAmountInput.min = String(config.min);
+  groceryQuantityAmountInput.step = String(config.step);
+
+  const currentAmount = Number.parseFloat(String(groceryQuantityAmountInput.value || "").replace(",", "."));
+  if (!Number.isFinite(currentAmount) || currentAmount < config.min) {
+    groceryQuantityAmountInput.value = formatQuantityNumber(config.min);
+    return;
+  }
+
+  if (config.integer && !Number.isInteger(currentAmount)) {
+    groceryQuantityAmountInput.value = formatQuantityNumber(Math.max(config.min, Math.round(currentAmount)));
+  }
+}
+
+
+function readInventoryQuantityFromForm(form) {
+  const data = new FormData(form);
+  const hasStructuredQuantity = data.has("quantityAmount") || data.has("quantityUnit");
+  if (!hasStructuredQuantity) {
+    const legacyQuantity = normalizeQuantityText(data.get("quantity"), "");
+    return legacyQuantity ? normalizeQuantity(legacyQuantity) : null;
+  }
+
+  const amount = Number.parseFloat(String(data.get("quantityAmount") || "").replace(",", "."));
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const unit = data.get("quantityUnit") || "item";
+  return makeQuantity(normalizeQuantityAmountForUnit(amount, unit), unit);
+}
 
 function addGrocery(form) {
   const data = new FormData(form);
   const name = String(data.get("name") || "").replace(/\s+/g, " ").trim();
-  const quantity = normalizeQuantityText(data.get("quantity"), "");
+  const quantity = readInventoryQuantityFromForm(form);
   const days = datePicker.getDays();
   if (!name) {
     NotificationSystem.notifyWarning("Enter an item name before adding it.");
     return;
   }
   if (!quantity) {
-    NotificationSystem.notifyWarning("Enter a quantity greater than zero.");
+    NotificationSystem.notifyWarning("Enter an amount greater than zero.");
     return;
   }
   if (days === null) {
@@ -2271,6 +3252,298 @@ function fileToBase64Payload(file) {
   });
 }
 
+function normalizeAppLanguage(value) {
+  const normalized = normalizeText(value);
+  if (["es", "esp", "espanol", "spanish", "castellano"].includes(normalized)) return "es";
+  return "en";
+}
+
+function currentAppLanguage() {
+  const preferences = state.currentUser?.preferences || {};
+  return normalizeAppLanguage(
+    preferences.language ||
+    preferences.locale ||
+    preferences.appLanguage ||
+    state.data?.language ||
+    state.data?.settings?.language ||
+    document.documentElement.lang ||
+    "en"
+  );
+}
+
+function dateStrFromDays(days = 0) {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  date.setDate(date.getDate() + Math.max(0, normalizeDays(days, 0)));
+  return localDateStr(date);
+}
+
+function daysFromDateStr(dateStr) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ""))) return null;
+  const selected = new Date(`${dateStr}T00:00:00`);
+  const today = new Date(`${localDateStr()}T00:00:00`);
+  if (!Number.isFinite(selected.getTime()) || selected < today) return null;
+  return Math.round((selected - today) / 86400000);
+}
+
+function receiptReviewUnitOptions(selectedUnit) {
+  const selected = canonicalQuantityUnit(selectedUnit, "item");
+  return STRUCTURED_QUANTITY_UNITS.map((unit) => `
+    <option value="${escapeHtml(unit)}" ${unit === selected ? "selected" : ""}>${escapeHtml(unit === "l" ? "L" : unit)}</option>
+  `).join("");
+}
+
+function normalizeReceiptScanItem(item, language = currentAppLanguage()) {
+  const appLanguage = normalizeAppLanguage(language);
+  const rawName = String(item?.name || item?.rawText || "").replace(/\s+/g, " ").trim();
+  const fallbackName = rawName || "Receipt item";
+  const nameEn = String(item?.nameEn || (appLanguage === "en" ? rawName : "") || fallbackName).replace(/\s+/g, " ").trim();
+  const nameEs = String(item?.nameEs || (appLanguage === "es" ? rawName : "") || nameEn).replace(/\s+/g, " ").trim();
+  const name = String(appLanguage === "es" ? (nameEs || rawName || nameEn) : (nameEn || rawName || nameEs)).replace(/\s+/g, " ").trim();
+  const hasModelExpiry = item?.expiryDays !== null && item?.expiryDays !== undefined && item?.expiryDays !== "";
+  const days = Math.max(0, hasModelExpiry ? normalizeDays(item.expiryDays, getSmartExpiryDays(name)) : getSmartExpiryDays(name));
+
+  return {
+    id: crypto.randomUUID(),
+    rawText: String(item?.rawText || rawName || name).replace(/\s+/g, " ").trim(),
+    name,
+    nameEn,
+    nameEs,
+    place: normalizeStoragePlace(item?.storagePlace || item?.place),
+    quantity: normalizeQuantity(item?.quantity || item?.quantityText || item?.unitCount || "1 item"),
+    days,
+    confidence: nonNegativeNumber(item?.confidence, 0),
+    category: String(item?.category || "").replace(/\s+/g, " ").trim(),
+    notes: String(item?.notes || "").replace(/\s+/g, " ").trim()
+  };
+}
+
+function normalizeReceiptScanItems(items, language = currentAppLanguage()) {
+  return (Array.isArray(items) ? items : [])
+    .map((item) => normalizeReceiptScanItem(item, language))
+    .filter((item) => item.name);
+}
+
+function receiptReviewItemToInventoryItem(item) {
+  const name = String(item?.name || "").replace(/\s+/g, " ").trim();
+  const days = Math.max(0, normalizeDays(item?.days, getSmartExpiryDays(name)));
+  return {
+    id: crypto.randomUUID(),
+    name,
+    nameEn: String(item?.nameEn || name).replace(/\s+/g, " ").trim(),
+    nameEs: String(item?.nameEs || item?.nameEn || name).replace(/\s+/g, " ").trim(),
+    place: normalizeStoragePlace(item?.place),
+    quantity: normalizeQuantity(item?.quantity),
+    days,
+    color: days <= 2 ? URGENT_ITEM_COLOR : DEFAULT_ITEM_COLOR
+  };
+}
+
+function syncReceiptReviewQuantityInput(row) {
+  if (!row) return;
+  const amountInput = row.querySelector("[data-receipt-quantity-amount]");
+  const unitSelect = row.querySelector("[data-receipt-quantity-unit]");
+  if (!amountInput || !unitSelect) return;
+
+  const config = quantityInputConfigForUnit(unitSelect.value);
+  amountInput.min = String(config.min);
+  amountInput.step = String(config.step);
+  const currentAmount = Number.parseFloat(String(amountInput.value || "").replace(",", "."));
+  if (!Number.isFinite(currentAmount) || currentAmount < config.min) {
+    amountInput.value = formatQuantityNumber(config.min);
+    return;
+  }
+  if (config.integer && !Number.isInteger(currentAmount)) {
+    amountInput.value = formatQuantityNumber(Math.max(config.min, Math.round(currentAmount)));
+  }
+}
+
+function receiptReviewMetaLine(meta = {}) {
+  const parts = [];
+  if (meta.modelUsed) parts.push(`Model: ${meta.modelUsed}`);
+  if (meta.fallbackToPro) parts.push("Pro fallback used");
+  if (meta.ollama?.used) parts.push("Ollama reviewed");
+  return parts.join(" / ");
+}
+
+function renderReceiptReviewModal() {
+  if (!receiptReviewContent || !state.pendingReceiptReview) return;
+  const items = state.pendingReceiptReview.items || [];
+  const meta = state.pendingReceiptReview.meta || {};
+  const metaLine = receiptReviewMetaLine(meta);
+
+  receiptReviewContent.innerHTML = `
+    <header class="receipt-review-header">
+      <p class="eyebrow">Receipt scan</p>
+      <h3 id="receiptReviewTitle">Review scanned groceries</h3>
+      <p class="muted-line">Confirm only the food items you want to add. Edit names, quantities, storage, or expiry dates before saving.</p>
+      ${metaLine ? `<p class="receipt-review-meta">${escapeHtml(metaLine)}</p>` : ""}
+    </header>
+
+    <div class="receipt-review-list">
+      ${items.map((item, index) => {
+        const quantity = normalizeQuantity(item.quantity);
+        const expiryDate = dateStrFromDays(item.days);
+        const confidence = item.confidence ? `${Math.round(item.confidence * 100)}% confidence` : "Needs review";
+        return `
+          <article class="receipt-review-row" data-receipt-review-item="${escapeHtml(item.id)}" data-name-en="${escapeHtml(item.nameEn)}" data-name-es="${escapeHtml(item.nameEs)}">
+            <div class="receipt-review-row-head">
+              <label class="receipt-include-option">
+                <input type="checkbox" data-receipt-include checked />
+                <span>Add</span>
+              </label>
+              <span class="receipt-review-chip">${escapeHtml(confidence)}</span>
+              <button class="ghost-button compact" type="button" data-receipt-remove="${escapeHtml(item.id)}">Remove</button>
+            </div>
+            <div class="receipt-review-fields">
+              <label>
+                Name
+                <input type="text" data-receipt-name value="${escapeHtml(item.name)}" aria-label="Receipt item ${index + 1} name" />
+              </label>
+              <label>
+                Where
+                <select data-receipt-place aria-label="Receipt item ${index + 1} storage">
+                  ${STORAGE_PLACES.map((place) => `<option value="${escapeHtml(place)}" ${place === item.place ? "selected" : ""}>${escapeHtml(place)}</option>`).join("")}
+                </select>
+              </label>
+              <label>
+                Quantity
+                <span class="quantity-control receipt-quantity-control">
+                  <input type="number" data-receipt-quantity-amount min="${escapeHtml(quantityInputConfigForUnit(quantity.unit).min)}" step="${escapeHtml(quantityInputConfigForUnit(quantity.unit).step)}" value="${escapeHtml(formatQuantityNumber(quantity.amount))}" aria-label="Receipt item ${index + 1} quantity amount" />
+                  <select data-receipt-quantity-unit aria-label="Receipt item ${index + 1} quantity unit">
+                    ${receiptReviewUnitOptions(quantity.unit)}
+                  </select>
+                </span>
+              </label>
+              <label>
+                Expiry date
+                <input type="date" data-receipt-expiry min="${escapeHtml(localDateStr())}" value="${escapeHtml(expiryDate)}" aria-label="Receipt item ${index + 1} expiry date" />
+              </label>
+            </div>
+            <p class="receipt-review-source">Detected: ${escapeHtml(item.rawText || item.name)}</p>
+          </article>
+        `;
+      }).join("") || `<p class="empty-state">No receipt items to review.</p>`}
+    </div>
+
+    <div class="receipt-review-actions">
+      <button class="ghost-button" type="button" data-receipt-review-close>Discard</button>
+      <button class="primary-button" type="button" data-receipt-confirm ${items.length ? "" : "disabled"}>Add selected items</button>
+    </div>
+  `;
+}
+
+function openReceiptReview(items, meta = {}) {
+  if (!receiptReviewModal || !receiptReviewContent) return false;
+  state.pendingReceiptReview = {
+    items: normalizeReceiptScanItems(items, currentAppLanguage()),
+    meta
+  };
+  renderReceiptReviewModal();
+  receiptReviewModal.classList.remove("is-hidden");
+  receiptReviewModal.querySelector("[data-receipt-confirm]")?.focus();
+  return true;
+}
+
+function closeReceiptReview() {
+  state.pendingReceiptReview = null;
+  receiptReviewModal?.classList.add("is-hidden");
+  if (receiptReviewContent) receiptReviewContent.innerHTML = "";
+}
+
+function readReceiptReviewItemsFromModal() {
+  if (!receiptReviewContent) return { ok: false, items: [] };
+  const rows = [...receiptReviewContent.querySelectorAll("[data-receipt-review-item]")];
+  const items = [];
+
+  for (const row of rows) {
+    if (!row.querySelector("[data-receipt-include]")?.checked) continue;
+
+    const nameInput = row.querySelector("[data-receipt-name]");
+    const amountInput = row.querySelector("[data-receipt-quantity-amount]");
+    const unitSelect = row.querySelector("[data-receipt-quantity-unit]");
+    const placeSelect = row.querySelector("[data-receipt-place]");
+    const expiryInput = row.querySelector("[data-receipt-expiry]");
+    const name = String(nameInput?.value || "").replace(/\s+/g, " ").trim();
+    if (!name) {
+      NotificationSystem.notifyWarning("Every selected receipt item needs a name.");
+      nameInput?.focus();
+      return { ok: false, items: [] };
+    }
+
+    const quantityValidation = validateQuantityAmountForUnit(amountInput?.value, unitSelect?.value || "item");
+    if (!quantityValidation.ok) {
+      NotificationSystem.notifyWarning(quantityValidation.message);
+      amountInput?.focus();
+      return { ok: false, items: [] };
+    }
+
+    const days = daysFromDateStr(expiryInput?.value);
+    if (days === null) {
+      NotificationSystem.notifyWarning("Receipt item expiry dates cannot be in the past.");
+      expiryInput?.focus();
+      return { ok: false, items: [] };
+    }
+
+    const appLanguage = currentAppLanguage();
+    const storedNameEn = row.dataset.nameEn || name;
+    const storedNameEs = row.dataset.nameEs || storedNameEn;
+    items.push(receiptReviewItemToInventoryItem({
+      name,
+      nameEn: appLanguage === "en" ? name : storedNameEn,
+      nameEs: appLanguage === "es" ? name : storedNameEs,
+      place: placeSelect?.value,
+      quantity: makeQuantity(quantityValidation.value, unitSelect?.value || "item"),
+      days
+    }));
+  }
+
+  if (!items.length) {
+    NotificationSystem.notifyWarning("Select at least one receipt item to add.");
+    return { ok: false, items: [] };
+  }
+
+  return { ok: true, items };
+}
+
+function confirmReceiptReview() {
+  const result = readReceiptReviewItemsFromModal();
+  if (!result.ok) return;
+
+  state.data.items.push(...result.items);
+  saveUserData();
+  closeReceiptReview();
+  renderAll();
+  NotificationSystem.notifySuccess(`${result.items.length} reviewed item${result.items.length === 1 ? "" : "s"} added to inventory.`);
+}
+
+function removeReceiptReviewRow(row) {
+  if (!row) return;
+  row.remove();
+  const hasRows = Boolean(receiptReviewContent?.querySelector("[data-receipt-review-item]"));
+  const confirmButton = receiptReviewContent?.querySelector("[data-receipt-confirm]");
+  if (confirmButton) confirmButton.disabled = !hasRows;
+  if (!hasRows) {
+    const list = receiptReviewContent?.querySelector(".receipt-review-list");
+    if (list) list.innerHTML = `<p class="empty-state">No receipt items to review.</p>`;
+  }
+}
+
+function setReceiptScanLoading(isLoading, message = "Extracting groceries, quantities, storage, and expiry dates.") {
+  if (!receiptScanLoading) return;
+  receiptScanLoading.classList.toggle("is-hidden", !isLoading);
+  receiptScanLoading.setAttribute("aria-busy", String(isLoading));
+  if (receiptScanLoadingText) {
+    receiptScanLoadingText.textContent = message;
+  }
+
+  const scanButton = document.querySelector("#scanReceipt");
+  if (scanButton) {
+    scanButton.disabled = isLoading;
+    scanButton.textContent = isLoading ? "Scanning..." : "Scan receipt";
+  }
+}
+
 async function scanReceiptWithGemini() {
   if (!receiptFileInput) {
     showToast("Receipt upload is not available right now.");
@@ -2296,16 +3569,19 @@ async function scanReceiptWithGemini() {
     return;
   }
 
-  showToast("Scanning receipt with Gemini...");
+  setReceiptScanLoading(true);
 
   try {
+    setReceiptScanLoading(true, "Preparing the receipt image.");
     const image = await fileToBase64Payload(file);
+    setReceiptScanLoading(true, "Gemini is reading the receipt.");
     const response = await fetch("/api/scan-receipt", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ image })
+      body: JSON.stringify({ image, language: currentAppLanguage() })
     });
 
+    setReceiptScanLoading(true, "Checking the detected grocery items.");
     let payload = null;
     try {
       payload = await response.json();
@@ -2325,43 +3601,46 @@ async function scanReceiptWithGemini() {
       return;
     }
 
-    const inventoryItems = parsedItems.map((item) => {
-      const name = String(item.name || item.rawText || "Receipt item").trim();
-      const hasModelExpiry = item.expiryDays !== null && item.expiryDays !== undefined && item.expiryDays !== "";
-      const days = Math.max(0, hasModelExpiry ? normalizeDays(item.expiryDays, getSmartExpiryDays(name)) : getSmartExpiryDays(name));
-      return {
-        id: crypto.randomUUID(),
-        name,
-        place: normalizeStoragePlace(item.storagePlace),
-        quantity: normalizeQuantityText(item.quantityText),
-        days,
-        color: days <= 2 ? URGENT_ITEM_COLOR : DEFAULT_ITEM_COLOR
-      };
-    });
+    const reviewItems = normalizeReceiptScanItems(parsedItems, currentAppLanguage());
+    if (!reviewItems.length) {
+      showToast("Gemini could not extract reviewable food items. Try a clearer receipt photo.");
+      return;
+    }
 
-    state.data.items.push(...inventoryItems);
-    saveUserData();
-    renderAll();
-    const fallbackLabel = payload.fallbackToPro ? " using Gemini Pro fallback" : "";
-    showToast(`Added ${inventoryItems.length} item${inventoryItems.length === 1 ? "" : "s"} from receipt${fallbackLabel}.`);
+    const didOpenReview = openReceiptReview(reviewItems, {
+      modelUsed: payload.modelUsed,
+      fallbackToPro: payload.fallbackToPro,
+      ollama: payload.ollama
+    });
+    if (!didOpenReview) {
+      showToast("Receipt review is not available right now.");
+      return;
+    }
+
+    showToast(`Review ${reviewItems.length} scanned item${reviewItems.length === 1 ? "" : "s"} before adding.`);
+    if (payload.ollama?.used && payload.ollama.removedCount > 0 && window.NotificationSystem?.notifyInfo) {
+      NotificationSystem.notifyInfo(`Ollama reviewed the receipt and removed ${payload.ollama.removedCount} non-food item${payload.ollama.removedCount === 1 ? "" : "s"}.`);
+    }
     if (payload.fallbackError && window.NotificationSystem?.notifyWarning) {
       NotificationSystem.notifyWarning(`Gemini Pro fallback failed, so the app used ${payload.modelUsed}.`);
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error || "Unknown error");
     showToast(`Receipt scan failed: ${message}`);
+  } finally {
+    setReceiptScanLoading(false);
   }
 }
 function scanReceipt() {
   state.receiptScanCount += 1;
   const additions = state.receiptScanCount % 2 === 1
     ? [
-        { id: crypto.randomUUID(), name: "Mozzarella", place: "Fridge", quantity: "1 ball", days: 7, color: "#4776a7" },
-        { id: crypto.randomUUID(), name: "Basil", place: "Fridge", quantity: "1 bunch", days: 3, color: "#1f8a5b" }
+        { id: crypto.randomUUID(), name: "Mozzarella", place: "Fridge", quantity: normalizeQuantity("1 ball"), days: 7, color: "#4776a7" },
+        { id: crypto.randomUUID(), name: "Basil", place: "Fridge", quantity: normalizeQuantity("1 bunch"), days: 3, color: "#1f8a5b" }
       ]
     : [
-        { id: crypto.randomUUID(), name: "Bananas", place: "Counter", quantity: "5 units", days: 4, color: "#e0a52d" },
-        { id: crypto.randomUUID(), name: "Lentils", place: "Pantry", quantity: "1 bag", days: 30, color: "#8b6f48" }
+        { id: crypto.randomUUID(), name: "Bananas", place: "Counter", quantity: normalizeQuantity("5 units"), days: 4, color: "#e0a52d" },
+        { id: crypto.randomUUID(), name: "Lentils", place: "Pantry", quantity: normalizeQuantity("1 bag"), days: 30, color: "#8b6f48" }
       ];
   state.data.items.push(...additions);
   saveUserData();
@@ -2385,67 +3664,69 @@ function generateMealPlan() {
 
 }
 
-function updateQuantityTextFromNumber(templateQuantityText, valueNumber) {
-  // Keep the same “unit style” as the template (e.g., "units", "cans", "pack").
-  // If we can't infer, fall back to "${valueNumber} units".
-  const text = String(templateQuantityText || "").trim();
-  const match = text.match(/\d+(?:[\.,]\d+)?/);
-  const unit = formatQuantityUnitForValue(match ? text.replace(match[0], "").trim() : text, valueNumber);
-  if (!unit) {
-    return `${formatQuantityNumber(valueNumber)} units`;
-  }
-  return `${formatQuantityNumber(valueNumber)} ${unit}`.replace(/\s+/g, " ").trim();
+function updateQuantityTextFromNumber(templateQuantity, valueNumber) {
+  const quantity = normalizeQuantity(templateQuantity);
+  return makeQuantity(valueNumber, quantity.unit, quantity);
 }
 
 function splitQuantityItem(item, partNumber) {
-  // Returns { remainingQty, remainingText, processedText }.
-  // partNumber and remaining are based on quantityToNumber(item.quantity).
-  const total = quantityToNumber(item.quantity);
-  const used = Math.max(0, Math.min(total, partNumber));
-  const remaining = total - used;
+  const itemQuantity = normalizeQuantity(item.quantity);
+  const total = itemQuantity.amount;
+  const used = Number.parseFloat(Math.max(0, Math.min(total, partNumber)).toFixed(3));
+  const remaining = Number.parseFloat(Math.max(0, total - used).toFixed(3));
 
   return {
     total,
     used,
     remaining,
-    remainingText: remaining > 0 ? updateQuantityTextFromNumber(item.quantity, remaining) : null,
-    usedText: used > 0 ? updateQuantityTextFromNumber(item.quantity, used) : null
+    remainingText: remaining > 0 ? makeQuantity(remaining, itemQuantity.unit, itemQuantity) : null,
+    usedText: used > 0 ? makeQuantity(used, itemQuantity.unit, itemQuantity) : null
   };
 }
 
 function getInventoryActionQuantity(item, actionLabel, qtyOverride) {
-  const total = quantityToNumber(item.quantity);
-  if (qtyOverride !== undefined && qtyOverride !== null) {
-    const overrideNumber = Number(qtyOverride);
-    return Number.isFinite(overrideNumber) && overrideNumber > 0 ? Math.min(overrideNumber, total) : null;
-  }
-  if (total <= 1) return total;
+  const itemQuantity = normalizeQuantity(item.quantity);
+  const total = itemQuantity.amount;
+  const parseRequestedQuantity = (rawValue) => {
+    const validation = validateQuantityAmountForUnit(rawValue, itemQuantity.unit);
+    if (!validation.ok) {
+      NotificationSystem.notifyWarning(validation.message);
+      return null;
+    }
+    if (validation.value > total) {
+      NotificationSystem.notifyWarning(`You only have ${quantityDisplayText(itemQuantity)}.`);
+      return null;
+    }
+    return validation.value;
+  };
 
-  const answer = window.prompt(`Quantity to ${actionLabel} (available: ${item.quantity})`, formatQuantityNumber(total));
+  if (qtyOverride !== undefined && qtyOverride !== null) {
+    return parseRequestedQuantity(qtyOverride);
+  }
+  const isMeasuredUnit = Boolean(QUANTITY_UNIT_CONVERSIONS[itemQuantity.unit]);
+  if (total <= 1 && !isMeasuredUnit) return total;
+
+  const answer = window.prompt(
+    `Quantity to ${actionLabel} (available: ${quantityDisplayText(itemQuantity)})`,
+    formatQuantityNumber(total)
+  );
   if (answer === null) return null;
 
-  const requested = Number.parseFloat(String(answer).replace(",", "."));
-  if (!Number.isFinite(requested) || requested <= 0) {
-    NotificationSystem.notifyWarning("Enter a quantity greater than zero.");
-    return null;
-  }
-  if (requested > total) {
-    NotificationSystem.notifyWarning(`You only have ${item.quantity}.`);
-    return null;
-  }
-  return requested;
+  return parseRequestedQuantity(answer);
 }
 
-function addSplitPortion(item, place, days, quantityText) {
+function addSplitPortion(item, place, days, quantity) {
+  const portionQuantity = normalizeQuantity(quantity);
   const existing = state.data.items.find((entry) =>
     normalizeStoragePlace(entry.place) === place &&
     normalizeText(entry.name) === normalizeText(item.name) &&
-    normalizeDays(entry.days) === normalizeDays(days)
+    normalizeDays(entry.days) === normalizeDays(days) &&
+    canCombineQuantities(entry.quantity, portionQuantity)
   );
-  const usedQuantity = quantityToNumber(quantityText);
   if (existing) {
-    const existingQty = quantityToNumber(existing.quantity);
-    existing.quantity = updateQuantityTextFromNumber(existing.quantity, existingQty + usedQuantity);
+    const existingQuantity = normalizeQuantity(existing.quantity);
+    const convertedAmount = convertQuantityAmount(portionQuantity.amount, portionQuantity.unit, existingQuantity.unit);
+    existing.quantity = makeQuantity(existingQuantity.amount + (convertedAmount ?? portionQuantity.amount), existingQuantity.unit, existingQuantity);
     return;
   }
 
@@ -2454,7 +3735,7 @@ function addSplitPortion(item, place, days, quantityText) {
     id: crypto.randomUUID(),
     place,
     days,
-    quantity: quantityText
+    quantity: portionQuantity
   });
 }
 
@@ -2485,9 +3766,15 @@ function handleInventoryAction(action, id, qtyOverride) {
 
     // Only count a successful "rescue" if the item was not already expired.
     if (!expired) {
-      state.data.savedKg = nonNegativeNumber(state.data.savedKg) + (itemDays <= 5 ? 0.4 : 0.2) * split.used;
-      state.data.rescuedItems = nonNegativeNumber(state.data.rescuedItems) + Math.ceil(split.used);
-      NotificationSystem.notifySuccess(`${item.name} used (${split.used}×). Impact updated.`);
+      const impactAmount = quantityImpactAmount(item.quantity, split.used);
+      state.data.savedKg = nonNegativeNumber(state.data.savedKg) + (itemDays <= 5 ? 0.4 : 0.2) * impactAmount;
+      state.data.rescuedItems = nonNegativeNumber(state.data.rescuedItems) + Math.ceil(impactAmount);
+      recordTasteEvent({
+        type: "inventory_used",
+        ingredients: [item.name],
+        readyCount: 1
+      }, { persist: false });
+      NotificationSystem.notifySuccess(`${item.name} used (${quantityDisplayText(split.usedText)}). Impact updated.`);
     } else {
       NotificationSystem.notifySuccess(`${item.name} discarded (already expired).`);
     }
@@ -2520,7 +3807,7 @@ function handleInventoryAction(action, id, qtyOverride) {
       });
     }
 
-    NotificationSystem.notifySuccess(`${item.name} moved to freezer (${split.used}×).`);
+    NotificationSystem.notifySuccess(`${item.name} moved to freezer (${quantityDisplayText(split.usedText)}).`);
     return true;
   };
 
@@ -2549,7 +3836,7 @@ function handleInventoryAction(action, id, qtyOverride) {
       });
     }
 
-    NotificationSystem.notifySuccess(`${item.name} moved to fridge (${split.used}×).`);
+    NotificationSystem.notifySuccess(`${item.name} moved to fridge (${quantityDisplayText(split.usedText)}).`);
     return true;
   };
 
@@ -2571,9 +3858,9 @@ function handleInventoryAction(action, id, qtyOverride) {
       });
     }
 
-    state.data.expiredRemovedCount = nonNegativeNumber(state.data.expiredRemovedCount) + split.used;
+    state.data.expiredRemovedCount = nonNegativeNumber(state.data.expiredRemovedCount) + quantityImpactAmount(item.quantity, split.used);
     state.data.lastExpiredDate = new Date().toISOString();
-    NotificationSystem.notifyInfo(`${item.name} marked expired (${split.used}×).`);
+    NotificationSystem.notifyInfo(`${item.name} marked expired (${quantityDisplayText(split.usedText)}).`);
   };
 
   const applyRemovePart = (removeAll) => {
@@ -2593,9 +3880,11 @@ function handleInventoryAction(action, id, qtyOverride) {
       });
     }
 
-    // Keep impact counter consistent with existing “remove” behavior for expired items.
-    state.data.expiredRemovedCount = nonNegativeNumber(state.data.expiredRemovedCount) + split.used;
-    NotificationSystem.notifyInfo(`${item.name} removed from the inventory (${split.used}×).`);
+    if (expired) {
+      state.data.expiredRemovedCount = nonNegativeNumber(state.data.expiredRemovedCount) + quantityImpactAmount(item.quantity, split.used);
+      state.data.lastExpiredDate = new Date().toISOString();
+    }
+    NotificationSystem.notifyInfo(`${item.name} removed from the inventory (${quantityDisplayText(split.usedText)}).`);
   };
 
   let changed = false;
@@ -2653,18 +3942,13 @@ function addShoppingItem(form) {
 }
 
 function hasInventoryItem(name) {
-  const needle = normalizeText(name);
-  if (!needle) return false;
-  return state.data.items.some((item) => {
-    const haystack = normalizeText(item.name);
-    return haystack === needle || haystack.includes(needle) || needle.includes(haystack);
-  });
+  return supervisedInventoryMatch(name);
 }
 
 function upsertShoppingItem(entry) {
   const key = normalizeText(entry.item);
   if (!key) return;
-  const existing = state.data.shoppingList.find((item) => normalizeText(item.item) === key && normalizeShoppingStatus(item.status) !== "bought");
+  const existing = activeShoppingEntryFor(entry.item);
   if (existing) {
     existing.quantity = normalizeQuantityText(entry.quantity, existing.quantity);
     existing.category = normalizeShoppingCategory(entry.category || existing.category);
@@ -2734,20 +4018,23 @@ function handleShoppingAction(action, id) {
     showToast(`${entry.item} removed from shopping list.`);
   }
   if (action === "bought") {
+    const alreadyInInventory = hasInventoryItem(entry.item);
     entry.status = "bought";
-    if (!hasInventoryItem(entry.item)) {
+    if (!alreadyInInventory) {
       const category = normalizeShoppingCategory(entry.category);
       const days = getSmartExpiryDays(entry.item);
       state.data.items.push({
         id: crypto.randomUUID(),
         name: entry.item,
         place: category === "Frozen" ? "Freezer" : category === "Pantry" ? "Pantry" : "Fridge",
-        quantity: normalizeQuantityText(entry.quantity),
+        quantity: normalizeQuantity(entry.quantity),
         days,
         color: days <= 2 ? URGENT_ITEM_COLOR : DEFAULT_ITEM_COLOR
       });
     }
-    showToast(`${entry.item} marked bought and added to inventory.`);
+    showToast(alreadyInInventory
+      ? `${entry.item} marked bought. It was already in your inventory.`
+      : `${entry.item} marked bought and added to inventory.`);
   }
   saveUserData();
   renderAll();
@@ -2999,6 +4286,8 @@ document.querySelector("#groceryForm").addEventListener("submit", (event) => {
   event.preventDefault();
   addGrocery(event.currentTarget);
 });
+groceryQuantityUnitSelect?.addEventListener("change", syncInventoryQuantityInputControls);
+groceryQuantityAmountInput?.addEventListener("blur", syncInventoryQuantityInputControls);
 document.querySelector("#scanReceipt").addEventListener("click", scanReceiptWithGemini);
 document.querySelector("#generatePlan").addEventListener("click", generateMealPlan);
 document.querySelector("#refreshRecipes")?.addEventListener("click", generateMealPlan);
@@ -3040,6 +4329,11 @@ document.querySelector("#inventoryGrid").addEventListener("click", (event) => {
   }
 });
 document.querySelector("#recipeGrid").addEventListener("click", (event) => {
+  const dismissButton = event.target.closest("[data-recipe-dismiss]");
+  if (dismissButton) {
+    dismissRecipe(dismissButton.dataset.recipeDismiss);
+    return;
+  }
   const openButton = event.target.closest("[data-recipe-open]");
   if (openButton) {
     openRecipeDetail(openButton.dataset.recipeOpen, openButton);
@@ -3051,13 +4345,18 @@ document.querySelector("#recipeGrid").addEventListener("click", (event) => {
 });
 document.querySelector("#recipeGrid").addEventListener("keydown", (event) => {
   if (!["Enter", " "].includes(event.key)) return;
-  if (event.target.closest("[data-recipe-open]")) return;
+  if (event.target.closest("[data-recipe-open], [data-recipe-dismiss]")) return;
   const card = event.target.closest("[data-recipe-key]");
   if (!card) return;
   event.preventDefault();
   openRecipeDetail(card.dataset.recipeKey, card);
 });
 recipeModal?.addEventListener("click", (event) => {
+  const dismissButton = event.target.closest("[data-recipe-dismiss]");
+  if (dismissButton) {
+    dismissRecipe(dismissButton.dataset.recipeDismiss);
+    return;
+  }
   const ingredientButton = event.target.closest("[data-recipe-ingredient]");
   if (ingredientButton) {
     addRecipeIngredientToShopping(ingredientButton.dataset.recipeKey, ingredientButton.dataset.recipeIngredient);
@@ -3072,7 +4371,41 @@ recipeModal?.addEventListener("click", (event) => {
     closeRecipeDetail();
   }
 });
+receiptReviewModal?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-receipt-review-close]")) {
+    closeReceiptReview();
+    return;
+  }
+  const removeButton = event.target.closest("[data-receipt-remove]");
+  if (removeButton) {
+    removeReceiptReviewRow(removeButton.closest("[data-receipt-review-item]"));
+    return;
+  }
+  if (event.target.closest("[data-receipt-confirm]")) {
+    confirmReceiptReview();
+  }
+});
+receiptReviewContent?.addEventListener("change", (event) => {
+  const row = event.target.closest("[data-receipt-review-item]");
+  if (!row) return;
+  if (event.target.closest("[data-receipt-quantity-unit]")) {
+    syncReceiptReviewQuantityInput(row);
+  }
+  if (event.target.closest("[data-receipt-include]")) {
+    row.classList.toggle("is-excluded", !event.target.checked);
+  }
+});
+receiptReviewContent?.addEventListener("blur", (event) => {
+  const row = event.target.closest("[data-receipt-review-item]");
+  if (row && event.target.closest("[data-receipt-quantity-amount]")) {
+    syncReceiptReviewQuantityInput(row);
+  }
+}, true);
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && receiptReviewModal && !receiptReviewModal.classList.contains("is-hidden")) {
+    closeReceiptReview();
+    return;
+  }
   if (event.key === "Escape" && recipeModal && !recipeModal.classList.contains("is-hidden")) {
     closeRecipeDetail();
   }
@@ -3093,6 +4426,11 @@ settingsForm.addEventListener("submit", (event) => {
   renderAll();
   showToast("Preferences saved. Recommendations updated.");
 });
+dismissedRecipesList?.addEventListener("click", (event) => {
+  const restoreButton = event.target.closest("[data-recipe-restore]");
+  if (!restoreButton) return;
+  restoreDismissedRecipe(restoreButton.dataset.recipeRestore);
+});
 
 
 const datePicker = new CustomDatePicker({
@@ -3103,6 +4441,7 @@ const datePicker = new CustomDatePicker({
 });
 
 datePicker.reset(0);
+syncInventoryQuantityInputControls();
 
 loadUsers();
 const sessionEmail = localStorage.getItem(SESSION_KEY);

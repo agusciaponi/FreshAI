@@ -27,6 +27,13 @@ const GEMINI_MODELS = {
   pro: process.env.GEMINI_PRO_MODEL || "gemini-2.5-pro"
 };
 
+const OLLAMA_CONFIG = {
+  enabled: readBoolean(process.env.OLLAMA_ENABLED, false),
+  baseUrl: String(process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(/\/+$/, ""),
+  model: process.env.OLLAMA_MODEL || "llama3.1:8b",
+  timeoutMs: readInteger(process.env.OLLAMA_TIMEOUT_MS, 8000)
+};
+
 const RECEIPT_RESPONSE_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -40,6 +47,8 @@ const RECEIPT_RESPONSE_SCHEMA = {
         properties: {
           rawText: { type: "STRING" },
           name: { type: "STRING" },
+          nameEn: { type: "STRING" },
+          nameEs: { type: "STRING" },
           quantityText: { type: "STRING" },
           unitCount: { type: "NUMBER" },
           category: { type: "STRING" },
@@ -48,7 +57,7 @@ const RECEIPT_RESPONSE_SCHEMA = {
           confidence: { type: "NUMBER" },
           notes: { type: "STRING" }
         },
-        required: ["name", "quantityText", "storagePlace", "expiryDays", "confidence"]
+        required: ["name", "nameEn", "nameEs", "quantityText", "storagePlace", "expiryDays", "confidence"]
       }
     }
   },
@@ -113,6 +122,11 @@ function readInteger(value, fallback) {
   return Number.isInteger(number) && number > 0 ? number : fallback;
 }
 
+function readBoolean(value, fallback = false) {
+  if (value === undefined || value === null || value === "") return fallback;
+  return ["1", "true", "yes", "on", "enabled"].includes(String(value).trim().toLowerCase());
+}
+
 function clampNumber(value, min, max, fallback) {
   if (!Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, value));
@@ -121,6 +135,16 @@ function clampNumber(value, min, max, fallback) {
 function cleanText(value, maxLength = 120) {
   const text = String(value || "").replace(/\s+/g, " ").trim();
   return text.slice(0, maxLength);
+}
+
+function normalizeLanguage(value) {
+  const text = stripAccents(value).replace(/[^a-z]/g, "");
+  if (["es", "esp", "espanol", "spanish", "castellano"].includes(text)) return "es";
+  return "en";
+}
+
+function languageLabel(language) {
+  return normalizeLanguage(language) === "es" ? "Spanish" : "English";
 }
 
 function stripAccents(value) {
@@ -160,32 +184,69 @@ function isNonFoodReceiptLine(rawText, name) {
   return false;
 }
 
-function applyReceiptHeuristics(item) {
-  const matchText = stripAccents(`${item.rawText} ${item.name}`);
+function withReceiptNames(item, nameEn, nameEs, language) {
+  const cleanNameEn = cleanText(nameEn || item.nameEn || item.name || item.rawText, 80);
+  const cleanNameEs = cleanText(nameEs || item.nameEs || cleanNameEn, 80);
+  return {
+    ...item,
+    name: normalizeLanguage(language) === "es" ? cleanNameEs : cleanNameEn,
+    nameEn: cleanNameEn,
+    nameEs: cleanNameEs
+  };
+}
+
+function applyReceiptHeuristics(item, language) {
+  const matchText = stripAccents(`${item.rawText} ${item.name} ${item.nameEn} ${item.nameEs}`);
 
   if (matchText.includes("canon") && matchText.includes("rucu")) {
-    return {
+    return withReceiptNames({
       ...item,
-      name: "Lamb's lettuce and arugula salad",
       category: "Produce",
       storagePlace: "Fridge",
       expiryDays: 4
-    };
+    }, "Lamb's lettuce and arugula salad", "Ensalada de canonigos y rucula", language);
+  }
+  if (/\btomate(s)?\b|\btomato(es)?\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Produce", storagePlace: "Counter", expiryDays: Math.min(item.expiryDays ?? 4, 4) }, "Tomatoes", "Tomates", language);
+  }
+  if (/\blechuga\b|\blettuce\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Produce", storagePlace: "Fridge", expiryDays: Math.min(item.expiryDays ?? 4, 4) }, "Lettuce", "Lechuga", language);
+  }
+  if (/\bespinaca(s)?\b|\bspinach\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Produce", storagePlace: "Fridge", expiryDays: Math.min(item.expiryDays ?? 4, 4) }, "Spinach", "Espinacas", language);
+  }
+  if (/\bhuevo(s)?\b|\begg(s)?\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Dairy", storagePlace: "Fridge", expiryDays: Math.min(item.expiryDays ?? 14, 14) }, "Eggs", "Huevos", language);
+  }
+  if (/\bsoja\b|\bsoy\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Drinks", storagePlace: "Pantry", expiryDays: Math.max(item.expiryDays ?? 90, 30) }, "Soy drink", "Bebida de soja", language);
+  }
+  if (/\bleche\b|\bmilk\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Dairy", storagePlace: "Fridge", expiryDays: Math.min(item.expiryDays ?? 7, 7) }, "Milk", "Leche", language);
+  }
+  if (/\bgarbanzo(s)?\b|\bchickpea(s)?\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Pantry", storagePlace: "Pantry", expiryDays: Math.max(item.expiryDays ?? 180, 90) }, "Chickpeas", "Garbanzos", language);
+  }
+  if (/\barroz\b|\brice\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Pantry", storagePlace: "Pantry", expiryDays: Math.max(item.expiryDays ?? 180, 90) }, "Rice", "Arroz", language);
+  }
+  if (/\bpasta\b|\bmacarron(es)?\b|\bespagueti(s)?\b/.test(matchText)) {
+    return withReceiptNames({ ...item, category: "Pantry", storagePlace: "Pantry", expiryDays: Math.max(item.expiryDays ?? 180, 90) }, "Pasta", "Pasta", language);
   }
   if (/\bpescado\b/.test(matchText)) {
-    return { ...item, name: "Fish", category: "Protein", storagePlace: "Fridge", expiryDays: 2 };
+    return withReceiptNames({ ...item, category: "Protein", storagePlace: "Fridge", expiryDays: 2 }, "Fish", "Pescado", language);
   }
   if (/\b(lacon|carpaccio)\b/.test(matchText)) {
     return { ...item, category: "Protein", storagePlace: "Fridge", expiryDays: Math.min(item.expiryDays ?? 5, 5) };
   }
   if (/\bqueso\b/.test(matchText)) {
-    return { ...item, name: "Cheese", category: "Dairy", storagePlace: "Fridge", expiryDays: Math.min(item.expiryDays ?? 14, 14) };
+    return withReceiptNames({ ...item, category: "Dairy", storagePlace: "Fridge", expiryDays: Math.min(item.expiryDays ?? 14, 14) }, "Cheese", "Queso", language);
   }
   if (/\b(bolleria|boleria|medialuna|croissant|bakery)\b/.test(matchText)) {
     return { ...item, category: "Bakery", storagePlace: "Counter", expiryDays: Math.min(item.expiryDays ?? 4, 4) };
   }
   if (/\b(cc zero|coca cola|coca-cola)\b/.test(matchText)) {
-    return { ...item, name: "Coca-Cola Zero", category: "Drinks", storagePlace: "Pantry", expiryDays: 365 };
+    return withReceiptNames({ ...item, category: "Drinks", storagePlace: "Pantry", expiryDays: 365 }, "Coca-Cola Zero", "Coca-Cola Zero", language);
   }
   if (/\b(rioja|vino|wine)\b/.test(matchText)) {
     return { ...item, category: "Drinks", storagePlace: "Pantry", expiryDays: 365 };
@@ -194,10 +255,13 @@ function applyReceiptHeuristics(item) {
   return item;
 }
 
-function normalizeReceiptItem(item) {
-  const name = cleanText(item?.name || item?.productName || item?.item || item?.rawText, 80);
+function normalizeReceiptItem(item, language = "en") {
+  const requestedLanguage = normalizeLanguage(language);
+  const nameEn = cleanText(item?.nameEn || item?.name_en || item?.englishName || item?.english_name || (requestedLanguage === "en" ? item?.name : "") || item?.productName || item?.item || item?.rawText, 80);
+  const nameEs = cleanText(item?.nameEs || item?.name_es || item?.spanishName || item?.spanish_name || (requestedLanguage === "es" ? item?.name : "") || nameEn, 80);
+  const name = requestedLanguage === "es" ? nameEs : nameEn;
   if (name.length < 2) return null;
-  if (isNonFoodReceiptLine(item?.rawText, name)) return null;
+  if (isNonFoodReceiptLine(item?.rawText, `${nameEn} ${nameEs}`)) return null;
 
   const quantityText = cleanText(item?.quantityText || item?.quantity || item?.amount || "1 item", 40) || "1 item";
   const confidence = normalizeConfidence(item?.confidence, 0.5);
@@ -205,6 +269,8 @@ function normalizeReceiptItem(item) {
   return applyReceiptHeuristics({
     rawText: cleanText(item?.rawText, 120),
     name,
+    nameEn,
+    nameEs,
     quantityText,
     unitCount: Number.isFinite(Number(item?.unitCount)) ? Number(item.unitCount) : null,
     category: cleanText(item?.category || "Other", 40) || "Other",
@@ -212,18 +278,20 @@ function normalizeReceiptItem(item) {
     expiryDays: normalizeExpiryDays(item?.expiryDays ?? item?.expiry_days ?? item?.expiresInDays),
     confidence,
     notes: cleanText(item?.notes, 160)
-  });
+  }, requestedLanguage);
 }
 
-function normalizeReceiptResult(result) {
+function normalizeReceiptResult(result, language = "en") {
+  const requestedLanguage = normalizeLanguage(language);
   const source = Array.isArray(result) ? { items: result, overallConfidence: 0.5 } : result || {};
   const items = Array.isArray(source.items)
-    ? source.items.map(normalizeReceiptItem).filter(Boolean).slice(0, 80)
+    ? source.items.map((item) => normalizeReceiptItem(item, requestedLanguage)).filter(Boolean).slice(0, 80)
     : [];
 
   return {
     merchant: cleanText(source.merchant, 80) || null,
     receiptDate: cleanText(source.receiptDate || source.date, 40) || null,
+    language: requestedLanguage,
     overallConfidence: normalizeConfidence(source.overallConfidence ?? source.confidence, items.length ? 0.5 : 0),
     items
   };
@@ -246,22 +314,28 @@ function getConfidenceScore(result) {
   return Number(score.toFixed(3));
 }
 
-function createReceiptPrompt() {
+function createReceiptPrompt(language = "en") {
+  const requestedLanguage = normalizeLanguage(language);
+  const requestedLabel = languageLabel(requestedLanguage);
   return [
     "You extract grocery inventory items from supermarket receipt images.",
     "Return JSON only. Do not include markdown.",
     "The receipt may be in Spanish, Catalan, or English.",
+    `The user's app language is ${requestedLabel}.`,
     "Ignore totals, taxes, payment methods, loyalty lines, discounts, dates, receipt IDs, bags, delivery fees, and non-food household products unless they are edible kitchen items.",
-    "For each food item, infer a clean consumer-facing English name, a quantityText, the best storagePlace, and approximate expiryDays from purchase.",
+    "For each food item, infer nameEn, nameEs, name, quantityText, the best storagePlace, and approximate expiryDays from purchase.",
+    "nameEn must be a clean consumer-facing English grocery name. Use common grocery display names, plural for generic countable produce when natural, for example tomatoes, carrots, eggs, mushrooms.",
+    "nameEs must be a clean consumer-facing Spanish grocery name.",
+    `name must exactly match the ${requestedLabel} version: use nameEn when app language is English, and nameEs when app language is Spanish.`,
     "Use Fridge for fresh/chilled products, Freezer for frozen products, Pantry for shelf-stable dry/canned goods, and Counter for room-temperature fresh produce such as bananas, onions, garlic, and tomatoes.",
     "expiryDays should be conservative: leafy greens 3-5, fresh meat 2-4, fish 1-2, dairy 5-14, bread 3-5, eggs about 14, dry/canned pantry goods 90-365, frozen goods 120-365.",
     "Set confidence between 0 and 1. Lower it when the image is blurry, the line is abbreviated, or you are not sure the item is food.",
     "Use overallConfidence for the whole extraction quality.",
-    "JSON shape: { merchant, receiptDate, overallConfidence, items: [{ rawText, name, quantityText, unitCount, category, storagePlace, expiryDays, confidence, notes }] }"
+    "JSON shape: { merchant, receiptDate, overallConfidence, items: [{ rawText, name, nameEn, nameEs, quantityText, unitCount, category, storagePlace, expiryDays, confidence, notes }] }"
   ].join(" ");
 }
 
-function createGeminiRequest(imageData, mimeType, useSchema) {
+function createGeminiRequest(imageData, mimeType, useSchema, language = "en") {
   const generationConfig = {
     temperature: 0.1,
     maxOutputTokens: 4096,
@@ -276,7 +350,7 @@ function createGeminiRequest(imageData, mimeType, useSchema) {
       {
         role: "user",
         parts: [
-          { text: createReceiptPrompt() },
+          { text: createReceiptPrompt(language) },
           {
             inline_data: {
               mime_type: mimeType,
@@ -359,10 +433,58 @@ function extractGeminiText(payload) {
   return text;
 }
 
-async function callGemini(model, apiKey, imageData, mimeType) {
+async function postOllamaJson(systemPrompt, payload) {
+  if (!OLLAMA_CONFIG.enabled) {
+    throw new Error("Ollama supervisor is disabled.");
+  }
+  if (typeof fetch !== "function" || typeof AbortController !== "function") {
+    throw new Error("Ollama supervisor needs Node 18 or newer.");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), OLLAMA_CONFIG.timeoutMs);
+  try {
+    const response = await fetch(`${OLLAMA_CONFIG.baseUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: OLLAMA_CONFIG.model,
+        stream: false,
+        format: "json",
+        options: { temperature: 0 },
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: JSON.stringify(payload) }
+        ]
+      })
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      throw new Error(parseGeminiError(text) || `Ollama returned HTTP ${response.status}.`);
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch (error) {
+      throw new Error("Ollama returned a non-JSON API response.");
+    }
+    return parseModelJson(parsed?.message?.content || parsed?.response || "");
+  } catch (error) {
+    if (error.name === "AbortError") {
+      throw new Error(`Ollama timed out after ${OLLAMA_CONFIG.timeoutMs} ms.`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function callGemini(model, apiKey, imageData, mimeType, language = "en") {
+  const requestedLanguage = normalizeLanguage(language);
   async function request(useSchema) {
-    const payload = await postGemini(model, apiKey, createGeminiRequest(imageData, mimeType, useSchema));
-    const result = normalizeReceiptResult(parseModelJson(extractGeminiText(payload)));
+    const payload = await postGemini(model, apiKey, createGeminiRequest(imageData, mimeType, useSchema, requestedLanguage));
+    const result = normalizeReceiptResult(parseModelJson(extractGeminiText(payload)), requestedLanguage);
     return {
       model,
       result,
@@ -384,14 +506,184 @@ function uniqueModels(models) {
   return [...new Set(models.map((model) => cleanText(model, 80)).filter(Boolean))];
 }
 
-async function scanReceiptWithGemini(imageData, mimeType, apiKey) {
+function summarizeReceiptItems(items) {
+  return (items || []).map((item) => ({
+    rawText: item.rawText,
+    name: item.name,
+    nameEn: item.nameEn,
+    nameEs: item.nameEs,
+    quantityText: item.quantityText,
+    category: item.category,
+    storagePlace: item.storagePlace,
+    expiryDays: item.expiryDays,
+    confidence: item.confidence
+  }));
+}
+
+function normalizeOllamaReceiptReview(review, originalResult, language) {
+  const reviewedItems = Array.isArray(review?.items) ? review.items : null;
+  if (!reviewedItems) {
+    throw new Error("Ollama receipt review did not return an items array.");
+  }
+  const keptItems = reviewedItems
+    .filter((item) => item?.keep !== false && item?.isFood !== false)
+    .map((item) => ({
+      ...item,
+      notes: cleanText(item?.reason || item?.notes, 160)
+    }));
+  if (!keptItems.length && originalResult.items.length) {
+    throw new Error("Ollama receipt review removed every item.");
+  }
+  return normalizeReceiptResult({
+    ...originalResult,
+    overallConfidence: Number.isFinite(Number(review?.overallConfidence))
+      ? Number(review.overallConfidence)
+      : originalResult.overallConfidence,
+    items: keptItems
+  }, language);
+}
+
+async function reviewReceiptWithOllama(result, language) {
+  if (!OLLAMA_CONFIG.enabled) {
+    return {
+      result,
+      ollama: {
+        enabled: false,
+        used: false,
+        model: OLLAMA_CONFIG.model
+      }
+    };
+  }
+
+  const systemPrompt = [
+    "You are a grocery receipt QA supervisor for a kitchen inventory app.",
+    "Review the extracted receipt items. Remove non-food lines such as bags, payment, taxes, shipping, discounts, or household products.",
+    "Fix obvious supermarket abbreviations, storage place, and expiryDays when needed.",
+    "Preserve quantityText when possible.",
+    "Return JSON only with shape: { overallConfidence, items: [{ keep, rawText, name, nameEn, nameEs, quantityText, category, storagePlace, expiryDays, confidence, reason }] }.",
+    "Use storagePlace only as Fridge, Pantry, Counter, or Freezer.",
+    `The app language is ${languageLabel(language)}. name must match that language, but always provide nameEn and nameEs.`
+  ].join(" ");
+
+  try {
+    const review = await postOllamaJson(systemPrompt, {
+      language: normalizeLanguage(language),
+      items: summarizeReceiptItems(result.items)
+    });
+    const reviewedResult = normalizeOllamaReceiptReview(review, result, language);
+    return {
+      result: reviewedResult,
+      ollama: {
+        enabled: true,
+        used: true,
+        model: OLLAMA_CONFIG.model,
+        removedCount: Math.max(0, result.items.length - reviewedResult.items.length)
+      }
+    };
+  } catch (error) {
+    return {
+      result,
+      ollama: {
+        enabled: true,
+        used: false,
+        model: OLLAMA_CONFIG.model,
+        error: error.message
+      }
+    };
+  }
+}
+
+function normalizeIngredientMatchReview(review, requestedPairs) {
+  const requestedIds = new Set(requestedPairs.map((pair) => String(pair.id || "")));
+  const matches = Array.isArray(review?.matches) ? review.matches : [];
+  return matches
+    .map((match) => {
+      const id = cleanText(match?.id, 160);
+      if (!requestedIds.has(id)) return null;
+      return {
+        id,
+        match: Boolean(match?.match),
+        confidence: normalizeConfidence(match?.confidence, 0.5),
+        substitute: Boolean(match?.substitute),
+        reason: cleanText(match?.reason, 160)
+      };
+    })
+    .filter(Boolean);
+}
+
+function normalizeIngredientPairs(pairs) {
+  return Array.isArray(pairs)
+    ? pairs.slice(0, 60).map((pair) => ({
+        id: cleanText(pair?.id, 160),
+        inventoryItem: cleanText(pair?.inventoryItem || pair?.inventory || pair?.have, 80),
+        recipeIngredient: cleanText(pair?.recipeIngredient || pair?.ingredient || pair?.need, 80),
+        inventoryPlace: cleanText(pair?.inventoryPlace || pair?.place, 40),
+        inventoryQuantity: cleanText(pair?.inventoryQuantity || pair?.quantity, 40)
+      })).filter((pair) => pair.id && pair.inventoryItem && pair.recipeIngredient)
+    : [];
+}
+
+async function reviewIngredientMatchesWithOllama(pairs, language = "en") {
+  const normalizedPairs = normalizeIngredientPairs(pairs);
+  if (!OLLAMA_CONFIG.enabled) {
+    return {
+      enabled: false,
+      used: false,
+      model: OLLAMA_CONFIG.model,
+      matches: []
+    };
+  }
+  if (!normalizedPairs.length) {
+    return {
+      enabled: true,
+      used: false,
+      model: OLLAMA_CONFIG.model,
+      matches: []
+    };
+  }
+
+  const systemPrompt = [
+    "You supervise ingredient matching for a recipe app.",
+    "Decide whether an inventory item can reasonably satisfy a recipe ingredient.",
+    "Return true for exact matches, translations, common names, and practical substitutions that would work in most recipes.",
+    "Return false when it is a different ingredient, only a broad category match, or would materially change the recipe.",
+    "Examples: lechuga iceberg matches lettuce; garbanzos match chickpeas; soy drink can match milk only when a dairy-free substitution is reasonable; ham does not match mushroom.",
+    "Return JSON only with shape: { matches: [{ id, match, confidence, substitute, reason }] }.",
+    "confidence is 0 to 1. substitute is true only when it is usable but not the same ingredient.",
+    `The app language is ${languageLabel(language)}.`
+  ].join(" ");
+
+  try {
+    const review = await postOllamaJson(systemPrompt, {
+      language: normalizeLanguage(language),
+      pairs: normalizedPairs
+    });
+    return {
+      enabled: true,
+      used: true,
+      model: OLLAMA_CONFIG.model,
+      matches: normalizeIngredientMatchReview(review, normalizedPairs)
+    };
+  } catch (error) {
+    return {
+      enabled: true,
+      used: false,
+      model: OLLAMA_CONFIG.model,
+      error: error.message,
+      matches: []
+    };
+  }
+}
+
+async function scanReceiptWithGemini(imageData, mimeType, apiKey, language = "en") {
+  const requestedLanguage = normalizeLanguage(language);
   const primaryModels = uniqueModels([GEMINI_MODELS.primary, GEMINI_MODELS.flashLite, GEMINI_MODELS.flash]);
   const primaryErrors = [];
   let primaryResult = null;
 
   for (const model of primaryModels) {
     try {
-      primaryResult = await callGemini(model, apiKey, imageData, mimeType);
+      primaryResult = await callGemini(model, apiKey, imageData, mimeType, requestedLanguage);
       break;
     } catch (error) {
       primaryErrors.push(`${model}: ${error.message}`);
@@ -412,7 +704,7 @@ async function scanReceiptWithGemini(imageData, mimeType, apiKey) {
   if (primaryConfidence < CONFIDENCE_THRESHOLD && GEMINI_MODELS.pro) {
     fallbackAttempted = true;
     try {
-      selected = await callGemini(GEMINI_MODELS.pro, apiKey, imageData, mimeType);
+      selected = await callGemini(GEMINI_MODELS.pro, apiKey, imageData, mimeType, requestedLanguage);
       selectedConfidence = getConfidenceScore(selected.result);
       fallbackToPro = true;
     } catch (error) {
@@ -420,16 +712,21 @@ async function scanReceiptWithGemini(imageData, mimeType, apiKey) {
     }
   }
 
+  const reviewed = await reviewReceiptWithOllama(selected.result, requestedLanguage);
+  const finalConfidence = getConfidenceScore(reviewed.result);
+
   return {
-    result: selected.result,
+    result: reviewed.result,
+    language: requestedLanguage,
     modelUsed: selected.model,
     initialModel: primaryResult.model,
     initialConfidenceScore: primaryConfidence,
-    confidenceScore: selectedConfidence,
+    confidenceScore: finalConfidence || selectedConfidence,
     confidenceThreshold: CONFIDENCE_THRESHOLD,
     fallbackAttempted,
     fallbackToPro,
     fallbackError,
+    ollama: reviewed.ollama,
     primaryErrors,
     usageMetadata: selected.usageMetadata
   };
@@ -517,7 +814,19 @@ async function handleReceiptScan(req, res) {
 
   const body = await readJsonBody(req);
   const image = assertValidImage(body.image || body);
-  const result = await scanReceiptWithGemini(image.data, image.mimeType, apiKey);
+  const language = normalizeLanguage(body.language || body.locale || body.appLanguage);
+  const result = await scanReceiptWithGemini(image.data, image.mimeType, apiKey, language);
+  sendJson(res, 200, result);
+}
+
+async function handleIngredientMatch(req, res) {
+  if (req.method !== "POST") {
+    throw new HttpError(405, "Use POST for ingredient matching.");
+  }
+
+  const body = await readJsonBody(req);
+  const language = normalizeLanguage(body.language || body.locale || body.appLanguage);
+  const result = await reviewIngredientMatchesWithOllama(body.pairs, language);
   sendJson(res, 200, result);
 }
 
@@ -571,6 +880,10 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.url?.startsWith("/api/scan-receipt")) {
       await handleReceiptScan(req, res);
+      return;
+    }
+    if (req.url?.startsWith("/api/ingredient-match")) {
+      await handleIngredientMatch(req, res);
       return;
     }
     await serveStatic(req, res);
