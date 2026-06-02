@@ -82,6 +82,13 @@
                 Password
                 <input type="password" name="password" autocomplete="new-password" minlength="8" placeholder="Minimum 8 characters" required />
               </label>
+              <label class="language-select-field auth-language-select">
+                Language
+                <select name="language">
+                  <option value="en">English</option>
+                  <option value="es">Spanish</option>
+                </select>
+              </label>
               <fieldset class="preference-fieldset">
                 <legend>Personalize recipe recommendations</legend>
                 <p>Choose what fresh AI should prioritize. You can change this later in Settings.</p>
@@ -238,10 +245,10 @@
                   <label>
                     Where
                     <select name="place">
-                      <option>Fridge</option>
-                      <option>Pantry</option>
-                      <option>Counter</option>
-                      <option>Freezer</option>
+                      <option value="Fridge">Fridge</option>
+                      <option value="Pantry">Pantry</option>
+                      <option value="Counter">Counter</option>
+                      <option value="Freezer">Freezer</option>
                     </select>
                   </label>
                   <label>
@@ -339,12 +346,12 @@
                   <label>
                     Category
                     <select name="category">
-                      <option>Produce</option>
-                      <option>Dairy</option>
-                      <option>Pantry</option>
-                      <option>Protein</option>
-                      <option>Frozen</option>
-                      <option>Other</option>
+                      <option value="Produce">Produce</option>
+                      <option value="Dairy">Dairy</option>
+                      <option value="Pantry">Pantry</option>
+                      <option value="Protein">Protein</option>
+                      <option value="Frozen">Frozen</option>
+                      <option value="Other">Other</option>
                     </select>
                   </label>
                   <button class="primary-button" type="submit">Add to shopping list</button>
@@ -432,15 +439,35 @@
           </section>
 
           <section class="view" id="settingsView" data-view-panel="settings">
-            <section class="card settings-card">
-              <div class="section-header">
-                <div>
-                  <p class="eyebrow">Personalization</p>
-                  <h3>Recipe preferences</h3>
-                  <p class="muted-line">These settings are saved per user and drive recipe ranking, filtering, and meal planning.</p>
+            <div class="settings-stack">
+              <section class="card settings-card app-settings-card">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">App settings</p>
+                    <h3>App language</h3>
+                    <p class="muted-line">This language is used for the interface, receipt scanning, and ingredient review.</p>
+                  </div>
                 </div>
-              </div>
-              <form class="settings-form" id="settingsForm">
+                <form class="settings-control-row language-form" id="languageForm">
+                  <label class="language-select-field">
+                    Language
+                    <select name="language">
+                      <option value="en">English</option>
+                      <option value="es">Spanish</option>
+                    </select>
+                  </label>
+                  <button class="primary-button language-save-button" type="submit">Save language</button>
+                </form>
+              </section>
+
+              <form class="card settings-card recipe-settings-card settings-form" id="settingsForm">
+                <div class="section-header">
+                  <div>
+                    <p class="eyebrow">Personalization</p>
+                    <h3>Recipe preferences</h3>
+                    <p class="muted-line">These settings are saved per user and drive recipe ranking, filtering, and meal planning.</p>
+                  </div>
+                </div>
                 <fieldset class="preference-fieldset">
                   <legend>Diet and nutrition</legend>
                   <div class="preference-grid">
@@ -471,19 +498,19 @@
                   </div>
                 </fieldset>
                 <button class="primary-button" type="submit">Save preferences</button>
-              </form>
 
-              <section class="dismissed-recipes-panel" aria-labelledby="dismissedRecipesTitle">
-                <div class="section-header">
-                  <div>
-                    <p class="eyebrow">Taste controls</p>
-                    <h3 id="dismissedRecipesTitle">Dismissed recipes</h3>
-                    <p class="muted-line">Restore recipes hidden from recommendations if they were dismissed by mistake.</p>
+                <section class="dismissed-recipes-panel" aria-labelledby="dismissedRecipesTitle">
+                  <div class="section-header">
+                    <div>
+                      <p class="eyebrow">Taste controls</p>
+                      <h3 id="dismissedRecipesTitle">Dismissed recipes</h3>
+                      <p class="muted-line">Restore recipes hidden from recommendations if they were dismissed by mistake.</p>
+                    </div>
                   </div>
-                </div>
-                <div class="dismissed-recipes-list" id="dismissedRecipesList"></div>
-              </section>
-            </section>
+                  <div class="dismissed-recipes-list" id="dismissedRecipesList"></div>
+                </section>
+              </form>
+            </div>
           </section>
 
         </div>

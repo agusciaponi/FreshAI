@@ -268,7 +268,7 @@ main {
 }
 
 .auth-copy::after {
-  content: "Receipt to recipe";
+  content: attr(data-label);
   position: absolute;
   right: clamp(34px, 5vw, 74px);
   bottom: clamp(36px, 5vw, 78px);
@@ -497,6 +497,19 @@ input[type="checkbox"] {
 
 .preference-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.language-select-field {
+  display: grid;
+  max-width: 320px;
+  gap: 6px;
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 850;
+}
+
+.language-select-field select {
+  width: 100%;
 }
 
 .check-option {
@@ -2308,9 +2321,27 @@ tbody tr:hover {
   max-width: 1060px;
 }
 
+.settings-stack,
 .settings-form {
   display: grid;
-  gap: 16px;
+  gap: 18px;
+}
+
+.settings-control-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 320px) auto;
+  gap: 12px;
+  align-items: flex-end;
+  justify-content: flex-start;
+}
+
+.language-save-button {
+  min-height: 44px;
+  padding-inline: 18px;
+}
+
+.auth-language-select {
+  margin-top: 2px;
 }
 
 .dismissed-recipes-panel {
@@ -2701,6 +2732,14 @@ tbody tr:hover {
 
   .app-main {
     padding-inline: 12px;
+  }
+
+  .settings-control-row {
+    grid-template-columns: 1fr;
+  }
+
+  .language-save-button {
+    justify-self: stretch;
   }
 
   .hero-panel::after {

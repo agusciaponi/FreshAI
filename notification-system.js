@@ -28,6 +28,29 @@ const NotificationSystem = (() => {
     return div.innerHTML;
   };
 
+  const translate = (key, params = {}) => {
+    const api = window.FreshAIi18n;
+    if (api?.t) return api.t(key, params);
+    const fallback = {
+      "notification.close": "Close notification",
+      "notification.clearAll": "Clear all",
+      "notification.itemFallback": "Item"
+    };
+    return fallback[key] || key;
+  };
+
+  const translatePlural = (key, count, params = {}) => {
+    const api = window.FreshAIi18n;
+    if (api?.tp) return api.tp(key, count, params);
+    return translate(key, { ...params, count });
+  };
+
+  const displayItemName = (item) => {
+    const api = window.FreshAIi18n;
+    if (api?.itemName) return api.itemName(item);
+    return String(item?.name || translate("notification.itemFallback")).trim() || translate("notification.itemFallback");
+  };
+
   // Get all notifications from storage
   const getNotifications = () => {
     try {
@@ -149,7 +172,7 @@ const NotificationSystem = (() => {
             <button
               type="button"
               class="notification-close"
-              aria-label="Close notification"
+              aria-label="${escapeHtml(translate("notification.close"))}"
               data-close-id="${escapeHtml(notif.id)}"
             >×</button>
           </div>
@@ -159,7 +182,7 @@ const NotificationSystem = (() => {
 
     container.innerHTML = `
       <div class="notification-toolbar">
-        <button type="button" class="notification-clear-all" data-clear-notifications>Clear all</button>
+        <button type="button" class="notification-clear-all" data-clear-notifications>${escapeHtml(translate("notification.clearAll"))}</button>
       </div>
       ${notificationsMarkup}
     `;
@@ -198,7 +221,7 @@ const NotificationSystem = (() => {
     items.forEach((item) => {
       const daysLeft = Number(item.days);
       if (!Number.isFinite(daysLeft)) return;
-      const name = String(item.name || "Item").trim() || "Item";
+      const name = displayItemName(item);
       const key = item.id || `${name}:${item.place || ""}`;
 
       // New: expired items (days < 0) => black alert
@@ -207,7 +230,7 @@ const NotificationSystem = (() => {
         if (!notifiedCritical.has(expiredKey)) {
           notifiedCritical.add(expiredKey);
           const notification = createNotification(
-            `${name} has expired`,
+            translate("alert.expiredTitle", { name }),
             "expired",
             "☠️",
             "normal"
@@ -219,7 +242,7 @@ const NotificationSystem = (() => {
         if (!notifiedCritical.has(key)) {
           notifiedCritical.add(key);
           const notification = createNotification(
-            `${name} expires TODAY!`,
+            window.FreshAIi18n?.language?.() === "es" ? `${name} caduca HOY` : `${name} expires TODAY!`,
             "expiry",
             "🚨",
             "critical"
@@ -231,7 +254,9 @@ const NotificationSystem = (() => {
         if (!notifiedWarning.has(key)) {
           notifiedWarning.add(key);
           const notification = createNotification(
-            `${name} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
+            window.FreshAIi18n?.language?.() === "es"
+              ? `${name} caduca en ${daysLeft} día${daysLeft === 1 ? "" : "s"}`
+              : `${name} expires in ${daysLeft} day${daysLeft === 1 ? "" : "s"}`,
             "expiry",
             "⚠️",
             "warning"
