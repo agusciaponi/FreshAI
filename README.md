@@ -1,106 +1,153 @@
 # FreshAI
 
-FreshAI is a local-first kitchen inventory and food-waste prevention web prototype. It helps users track groceries by storage location, scan receipts into inventory, get expiry alerts, discover personalized recipe recommendations, and build shopping lists from what they already have.
+**A local-first kitchen inventory and food-waste prevention product.**
 
-The app is a static frontend served by a small Node.js server. Most account data is stored in the browser with `localStorage`; the server is used for local static hosting plus Gemini/Ollama helper endpoints.
+FreshAI helps users understand what food they already have, use groceries before they expire, generate recipe ideas from available ingredients, and measure the impact of reducing household food waste.
+
+This document is an improved secondary README draft for presentation and review purposes. It is intended to complement the existing technical README, with additional emphasis on the Software Engineering process behind the project.
+
+## Product Overview
+
+FreshAI is a browser-based prototype for household food management. The application combines inventory tracking, expiry alerts, receipt scanning, recipe suggestions, shopping-list generation, and impact metrics into one local-first workflow.
+
+The project is designed as a university Software Engineering final project. It demonstrates not only a functional prototype, but also the development process used to move from problem discovery to MVP validation, implementation, quality improvements, and final delivery.
+
+## Problem And Solution
+
+### Problem
+
+Household food waste often happens because users lose visibility over what is already in their kitchen:
+
+- Users forget what is stored in the fridge, freezer, pantry, or counter.
+- Items silently pass their expiration date.
+- Users do not always know what to cook with remaining ingredients.
+- Shopping decisions are often made without checking what is already available.
+
+### Solution
+
+FreshAI proposes a proactive kitchen assistant that helps users:
+
+- Track groceries by storage location.
+- Receive expiry alerts before food is wasted.
+- Scan receipts and transform purchased items into inventory data.
+- Get recipe suggestions based on available and expiring ingredients.
+- Build smarter shopping lists from recipe needs and existing inventory.
+- Follow food-waste impact through EcoScore, rescued items, expired food, and trend metrics.
 
 ## Main Features
 
 ### Inventory
 
-- Three animated inventory zones: `Fridge`, `Pantry & counter`, and `Freezer`.
-- Clicking a zone opens a cleaner detail view for the groceries stored there.
-- Leaving Inventory and coming back resets the view to the three-zone overview.
-- Manual grocery entry with structured quantities: amount plus unit.
-- Quantity units include pieces, packs, bags, boxes, bottles, cans, jars, cartons, cups, bunches, slices, cloves, heads, loaves, grams, kilograms, milliliters, and liters.
-- Quantity steppers adapt to the unit: whole units for count/package items, `0.1` for kg/L, and `50` for g/ml.
-- Compatible quantity merging is supported for `g <-> kg` and `ml <-> L`.
-- Custom expiry dates cannot be selected in the past.
-- Inventory actions include using items, freezing items, moving items to the fridge, and removing expired items.
-- When an item has more than one unit or uses measured quantities, the user is asked how much to use or move.
-- Using food before it expires updates the Impact section; removing fresh food does not count as expired waste.
+- Three main storage zones: `Fridge`, `Pantry & counter`, and `Freezer`.
+- Detail views for groceries stored in each zone.
+- Manual grocery entry with quantity amount and unit.
+- Expiry-date selection with past dates blocked.
+- Inventory actions for using, freezing, moving, or removing items.
+- Quantity handling for unit-based and measured products.
+- Compatible quantity merging for measurements such as `g <-> kg` and `ml <-> L`.
 
 ### Receipt Scanning
 
-- Receipt scan accepts PNG/JPG images up to 10 MB.
-- A loading overlay is shown while Gemini is reading and checking the receipt.
-- Gemini extracts grocery items from the receipt image.
-- The scanner asks Gemini for:
-  - English and Spanish item names.
-  - App-language item name.
-  - Quantity text and inferred unit count.
-  - Food category.
-  - Best storage location.
-  - Approximate expiry days.
-  - Confidence score.
-- The default model path uses Gemini Flash/Flash-Lite first.
-- If confidence is below the configured threshold, the server can try the configured Gemini Pro model.
-- Optional Ollama supervision can review the Gemini result, remove non-food receipt lines, and adjust storage/expiry guesses.
-- Users review detected items before saving them, with editable name, quantity, storage, and expiry date fields.
-- Receipt expiry dates cannot be set in the past.
+- Receipt image upload for PNG/JPG files up to 10 MB.
+- Gemini-powered extraction of grocery items from receipt images.
+- Loading state while the receipt is being processed.
+- Structured output including item names, quantity, category, storage location, expiry estimate, and confidence score.
+- Review step before scanned products are saved into inventory.
+- Optional Ollama review to help reject non-food receipt lines and improve uncertain extraction results.
 
-### Ingredient Matching
+### Recipe Suggestions
 
-- Recipe matching uses bilingual normalization and alias matching so near-equivalent ingredients can match across wording differences.
-- Examples handled by the matcher include cases like Spanish ingredient names, plural/singular variants, and more specific inventory names such as iceberg lettuce matching lettuce.
-- Optional Ollama supervision can review uncertain inventory-to-recipe matches and substitutions.
-
-### Recipes
-
-- The local recipe catalog contains 262 recipes with ingredients, cuisine, diet/restriction metadata, tags, and cooking instructions.
-- Recommendations show the 10 recipes that best fit the current user.
-- Ranking considers:
-  - User settings and dietary preferences.
-  - Available inventory ingredients.
-  - Missing ingredient count.
-  - Recipe cuisine/tags.
-  - Learned taste signals from user behavior.
-- Users can open recipe details to see ingredients, missing items, and cooking instructions.
-- Missing ingredients can be added to the shopping list individually or all at once.
-- Users can hide recipes they are not interested in.
-- Hidden recipes can be restored from Settings.
-- The app can also fetch additional recipes from TheMealDB and import a RecipeNLG-compatible CSV under 15 MB.
-
-### Personalization
-
-- Settings preferences affect recipe ranking.
-- The app also stores lightweight taste events in local user state, such as opened recipes, recipe ingredients added to the shopping list, and inventory usage.
-- These events help future recommendations favor the user's apparent cuisines, ingredients, effort level, and cooking time preferences.
-- Dismissed recipes are excluded from recommendations until restored.
+- Local recipe catalog with ingredients, cuisine, diet/restriction metadata, tags, and instructions.
+- Recommendation ranking based on preferences, inventory, missing ingredients, cuisine, and learned user behavior.
+- Recipe detail modal with ingredients, missing items, and instructions.
+- Hidden recipe support, with restoration available from Settings.
+- Optional live recipe fetch from TheMealDB.
+- RecipeNLG-compatible CSV import for additional recipes under the configured browser limit.
 
 ### Shopping List
 
-- Users can add shopping items manually.
-- The shopping list can be built from meal plan needs.
-- Missing recipe ingredients can be added one by one or in bulk.
-- Shopping entries can be marked as bought or removed.
+- Manual shopping-item entry.
+- Shopping-list generation from meal-plan needs.
+- Ability to add missing recipe ingredients individually or in bulk.
+- Bought/remove actions for shopping-list entries.
+- Basic inventory-aware behavior so existing items can be marked as already available.
 
-### Notifications And Impact
+### Notifications
 
-- Expiry notifications flag food that needs attention.
-- Notifications can be cleared individually or all at once.
-- Impact metrics start from real user activity, not demo data.
-- Impact tracks food saved in kg, rescued item count, expired food, eco-score, no-expiry streak, and weekly/monthly trends.
-- Empty Impact history shows a clear empty state until the user has real activity.
+- Expiry notifications for food requiring attention.
+- Dismissible notification stack.
+- Notification badge for unread notifications.
+- Support for success, info, warning, error, expiry, and expired-item messages.
 
-## Run Locally
+### EcoScore And Impact
 
-Requirements:
+- EcoScore and food-waste impact metrics.
+- Rescued item count and estimated saved kilograms.
+- Expired food tracking.
+- No-expiry streak.
+- Weekly and monthly trend views.
+- Empty-state handling when no real impact history exists yet.
+
+### Personalization
+
+- Per-user preferences for diet, cuisine, and restrictions.
+- User-specific recommendation behavior stored locally.
+- Lightweight taste events from actions such as recipe opens, inventory usage, and shopping-list additions.
+- Local accounts and sessions stored in browser storage.
+
+## Technical Overview
+
+| Area | Implementation |
+| --- | --- |
+| Frontend | Plain HTML, CSS, and JavaScript. Main files: `index.html`, `styles.css`, `app.js`, `notification-system.js`. |
+| State storage | Browser `localStorage` stores local accounts, session, inventory, preferences, shopping list, dismissed recipes, and taste events. |
+| Server | Small Node.js server in `server.js` using built-in Node modules. It serves static files and exposes local API routes. |
+| Gemini API | Used by the backend to process receipt images and return structured grocery inventory data. Requires `GEMINI_API_KEY` or `GOOGLE_API_KEY`. |
+| Ollama | Optional local reviewer for receipt-cleanup and uncertain ingredient matching. Disabled by default. |
+| Recipe data | Local recipe catalog in the frontend, optional TheMealDB fetch, and RecipeNLG-compatible CSV import. |
+| Product/expiry data | Local food expiry reference data exists under `data/food-expiry-db.js` as product/category-oriented shelf-life reference material. |
+
+The project is local-first: most user data remains in the browser. Gemini is only used when the receipt scanner sends an uploaded image to the backend API, which then calls Google's API using the server-side key.
+
+## Agile Development Process
+
+FreshAI was developed over five Agile sprints. The process combined Scrum-style sprint planning with Kanban visibility, feature branching, prototyping, manual validation, and iterative quality improvements.
+
+| Sprint | Focus | Software Engineering Link |
+| --- | --- | --- |
+| Sprint 0 | Setup of the working system, GitHub repository, folder structure, Kanban board, branching strategy, and team workflow. | Project initialization, configuration management, version control foundations, team coordination, and communication protocols. |
+| Sprint 1 | Discovery and backlog definition, Product Canvas, requirements, epics, and user stories. First clickable HTML/JS prototype to validate the concept direction. | Requirements engineering, stakeholder and problem analysis, backlog creation, user-centered planning, and early concept validation. |
+| Sprint 2 | MVP and validation: first functional interface, notification system, and basic receipt/ticket scanner. Pull request architecture enforced for all merges. | Prototyping, iterative development, MVP validation, early usability testing, and peer-review process establishment. |
+| Sprint 3 | Implementation and quality improvements: recipes, inventory logic, shopping-list generation, impact checking, visual design, and testing quality. Async notification render bug discovered and fixed. | Incremental implementation, integration, refactoring, quality assurance, and defect detection. |
+| Sprint 4 | Final delivery: EcoScore, expiration notifications, receipt scanning with Gemini AI, add-groceries flow, recipe suggestions, expiration calendar, performance improvements, and final documentation. | Stabilization, delivery preparation, operational documentation, maintainability, and final validation. |
+
+### Process Practices
+
+- **Agile iteration:** features were developed progressively across sprints instead of being built in one large phase.
+- **Kanban visibility:** the board provided visibility into backlog items, sprint goals, and progress.
+- **GitHub workflow:** GitHub supported version control, feature branching, and code integration.
+- **Prototype-first validation:** early UI and receipt-scanning flows were used to validate the product concept before final polish.
+- **Testing and quality:** manual checks, bug fixing, and logic improvements were part of later sprint work.
+- **Operations and maintenance:** run instructions, environment variables, API limitations, and known issues are documented for future maintainers.
+
+## How To Run Locally
+
+### Requirements
 
 - Node.js `>=18`
 - A modern browser
 - Optional: Gemini API key for receipt scanning
-- Optional: Ollama for local review/supervision
+- Optional: Ollama for local supervision/review
 
-Install dependencies:
+### Install
 
 ```bash
 npm install
 ```
 
-The project currently has no external npm dependencies, but running install is safe and keeps the workflow standard.
+The project currently has no external runtime dependencies. Running `npm install` keeps the workflow consistent with standard Node.js projects and prepares the setup if dependencies are added in future work.
 
-Start the local server:
+### Start
 
 ```bash
 npm start
@@ -112,26 +159,17 @@ Then open:
 http://127.0.0.1:8787/
 ```
 
-You can also run:
+Development mode currently uses the same server command:
 
 ```bash
 npm run dev
 ```
 
-Do not rely on opening `index.html` directly for the full app. Receipt scanning and ingredient match supervision use local API routes from `server.js`.
-
-## Demo Account
-
-```text
-Email: alex@fresh.ai
-Password: FreshAi2026!
-```
-
-You can also create a new local account from the signup screen. Accounts are stored in browser `localStorage`.
+Do not rely on opening `index.html` directly for the complete app, because receipt scanning and ingredient-match supervision require the local API routes in `server.js`.
 
 ## Environment Variables
 
-Create a `.env` file in the project root when using Gemini or Ollama. Use placeholders in committed docs and shared examples.
+Create a local `.env` file in the project root if using Gemini or Ollama. Do not commit real API keys.
 
 ```env
 PORT=8787
@@ -149,65 +187,59 @@ OLLAMA_MODEL=llama3.1:8b
 OLLAMA_TIMEOUT_MS=8000
 ```
 
-Notes:
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `PORT` | No | Local server port. Defaults to `8787`. |
+| `GEMINI_API_KEY` | Only for receipt scan | Gemini key used by the backend receipt scanner. |
+| `GOOGLE_API_KEY` | Alternative | Accepted as a fallback if `GEMINI_API_KEY` is not set. |
+| `GEMINI_CONFIDENCE_THRESHOLD` | No | Confidence threshold for deciding whether to try the Pro fallback model. |
+| `GEMINI_*_MODEL` | No | Model names used by the receipt-scanning flow. |
+| `OLLAMA_ENABLED` | No | Enables or disables optional local Ollama review. |
+| `OLLAMA_BASE_URL` | Only if Ollama enabled | Local Ollama server URL. |
+| `OLLAMA_MODEL` | Only if Ollama enabled | Local Ollama model name. |
+| `OLLAMA_TIMEOUT_MS` | No | Timeout for Ollama review requests. |
 
-- `GEMINI_API_KEY` is required only for receipt scanning.
-- `GOOGLE_API_KEY` is also accepted as a fallback if `GEMINI_API_KEY` is not set.
-- If no Gemini key is configured, the app still runs, but receipt scanning returns a server error.
-- Ollama is optional. If it is disabled or unavailable, the app falls back to deterministic matching and Gemini-only receipt extraction.
-- Keep real API keys out of documentation, screenshots, and public commits.
+## Demo Account
 
-## Optional Ollama Setup
+A pre-loaded local demo account is available for convenience during testing and evaluation. This account exists in browser `localStorage` only and is not connected to any production system.
 
-Install and run Ollama separately, then pull a local model:
-
-```bash
-ollama pull llama3.1:8b
-ollama serve
+```text
+Email:    alex@fresh.ai
+Password: FreshAi2026!
 ```
 
-Enable it in `.env`:
-
-```env
-OLLAMA_ENABLED=true
-OLLAMA_BASE_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=llama3.1:8b
-```
-
-Ollama is used as a reviewer, not as the primary source of truth. It can help reject non-food receipt lines and review fuzzy ingredient matches.
-
-## Recipe Sources
-
-- TheMealDB is fetched live with its free educational test API key `1`.
-- RecipeNLG is represented by a local RecipeNLG-compatible subset and supports importing a filtered `.csv` under 15 MB from the Recipes screen.
-- Recipes are de-duplicated by normalized title before recommendations are ranked against inventory and user preferences.
+Users can also create their own local accounts from the signup screen. All accounts are stored in the browser and are not sent to any external service.
 
 ## Project Structure
 
 ```text
 .
-|-- index.html                  # Main app markup
+|-- index.html                  # Main application markup
 |-- app.js                      # App state, inventory, recipes, matching, UI logic
 |-- styles.css                  # Main visual system and responsive layout
 |-- notification-system.js      # Notification behavior
-|-- notification-styles.css     # Notification styling
+|-- notification-styles.css     # Notification styles
 |-- server.js                   # Local static server and API routes
+|-- package.json                # npm scripts and Node engine requirement
 |-- data/
-|   `-- food-expiry-db.js       # Local food expiry reference rules
+|   `-- food-expiry-db.js       # Local food/product expiry reference rules
 |-- assets/                     # Design and product visuals
-|-- design-options.html         # Separate design exploration page
+|-- design-options.html         # Separate visual design exploration page
 |-- design-concepts.css         # Styles for design exploration
-|-- KANBAN-BOARD.md             # Project planning notes
-`-- NOTIFICATION_INTEGRATION.md # Notification implementation notes
+|-- Acceptance_criteria.xlsx    # User-story acceptance criteria
+|-- KANBAN-BOARD.md             # Project planning link/notes
+|-- NOTIFICATION_INTEGRATION.md # Notification implementation notes
+`-- README.md                   # Existing technical README
 ```
 
-## API Routes
+## API Routes Summary
 
-### `POST /api/scan-receipt`
+| Route | Method | Purpose | Requires |
+| --- | --- | --- | --- |
+| `/api/scan-receipt` | `POST` | Sends a receipt image to Gemini and returns structured grocery data. | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| `/api/ingredient-match` | `POST` | Uses optional Ollama review for uncertain inventory-to-recipe ingredient matches. | Ollama only if enabled |
 
-Scans a receipt image with Gemini.
-
-Expected body:
+### Receipt Scan Request Shape
 
 ```json
 {
@@ -219,13 +251,7 @@ Expected body:
 }
 ```
 
-`language` can be `en` or `es`. The server still returns both `nameEn` and `nameEs` for each item.
-
-### `POST /api/ingredient-match`
-
-Reviews uncertain ingredient matches with Ollama when enabled.
-
-Expected body:
+### Ingredient Match Request Shape
 
 ```json
 {
@@ -239,28 +265,31 @@ Expected body:
 }
 ```
 
-If Ollama is disabled, the endpoint returns a disabled result and the frontend keeps using deterministic matching.
+## Data Storage And Privacy Notes
 
-## Data Storage
-
-- User accounts, inventory, settings, shopping list, dismissed recipes, and taste events are stored in browser `localStorage`.
+- User accounts, sessions, inventory, preferences, shopping list, dismissed recipes, and taste events are stored in browser `localStorage`.
+- There is no production authentication system.
 - There is no production database.
-- Clearing browser storage resets local app data.
-- The server does not persist user data.
+- Clearing browser storage resets local user data.
+- Receipt images are sent from the frontend to the local Node server, then from the server to Gemini when receipt scanning is used.
+- API keys should remain server-side in `.env`; they should not be placed in frontend code.
+- Ollama, when enabled, runs locally and is used as an optional reviewer rather than the primary extraction system.
 
 ## Current Limitations
 
-- Receipt scanning depends on Gemini availability, API quota, and image quality.
-- Gemini free-tier keys may be enough for demos and testing, but quota and model availability can change.
-- Gemini Pro fallback only works when the configured key has access to that model.
-- Ollama supervision requires a local Ollama installation and a pulled model.
-- The language setting is backend-aware for receipt and match flows, but the full UI language switch is expected to be wired separately.
-- Shopping-list quantities are still simpler than inventory quantities.
-- This is a prototype, not a production auth, database, or deployment setup.
+- This is a prototype, not a production deployment.
+- Receipt scanning depends on Gemini API availability, API quota, model access, and image quality.
+- Without a Gemini API key, the app can still run, but receipt scanning returns an error.
+- Ollama supervision requires a separate local Ollama installation and a pulled model.
+- The language setting is backend-aware for receipt and match flows, but full UI language switching is not yet implemented.
+- Shopping-list quantities are simpler than the inventory quantity model.
+- The local-first storage model is useful for a prototype but is not suitable for multi-device production sync.
+- Product/expiry reference data is prototype-oriented and can be expanded or integrated more deeply in future versions.
+- Several improvements listed under Possible Future Improvements, including automated tests, full accessibility coverage, and complete language switching, were intentionally scoped out. As a time-limited academic prototype, the priority was delivering a functional and well-documented product within the sprint constraints. These areas are acknowledged and would be addressed in a production iteration.
 
-## Useful Checks
+## Testing And Useful Manual Checks
 
-Run JavaScript syntax checks:
+Run syntax checks:
 
 ```bash
 node --check app.js
@@ -268,14 +297,55 @@ node --check server.js
 node --check notification-system.js
 ```
 
-Start the app and test the main flows:
+Suggested manual validation:
 
-```bash
-npm start
-```
+- Log in with the demo account.
+- Add a grocery manually with quantity, unit, storage place, and expiry date.
+- Use or move inventory items and confirm impact metrics update.
+- Confirm expired/expiring notifications appear and can be dismissed.
+- Open recipe details and add missing ingredients to the shopping list.
+- Hide a recipe and restore it from Settings.
+- Build the shopping list from meal-plan needs.
+- Mark shopping items as bought and confirm inventory behavior.
+- Test receipt scanning with a Gemini key configured.
+- If Ollama is enabled, verify that disabled/unavailable Ollama does not break the main app flow.
 
-Then verify login, inventory add/use/move, recipe details, shopping-list additions, dismissed recipe restore, notifications, and receipt scanning if a Gemini key is configured.
+## Team Workflow And Collaboration
 
-## Presentation
+FreshAI used a lightweight Agile ecosystem:
 
-[Fresh AI presentacion.pdf](https://github.com/user-attachments/files/28475343/Fresh.AI.presentacion.pdf)
+- **GitHub:** version control, repository structure, feature-branch workflow, and integration history.
+- **Kanban board:** backlog visibility, sprint goals, and progress tracking.
+- **Discord/WhatsApp:** day-to-day team communication, coordination, and quick decision-making.
+- **README and documentation:** operational knowledge, run instructions, API notes, and project limitations.
+
+The workflow reflects common Software Engineering practices: requirements discovery, sprint planning, prototyping, iterative implementation, quality improvement, and final documentation.
+
+## Team Members And Roles
+
+| Team member | Role |
+| --- | --- |
+| Mikel Carbonés | Scrum Master |
+| Alvaro Garcia | UX Designer |
+| Nicolas Rodrigues Kramer | Innovation Research |
+| Agustina Ciaponi | Computer Vision |
+| Clara Oberle | Product Designer |
+| Alex Jarne | Tech Lead |
+| Bet Jara | Quality Assurance |
+
+## Final Presentation
+
+Final presentation link: **[Fresh AI presentacion.pdf](https://github.com/user-attachments/files/28475343/Fresh.AI.presentacion.pdf)**
+
+## Possible Future Improvements
+
+- Add a production-ready authentication and database layer.
+- Add multi-device sync for inventory and preferences.
+- Expand the product/expiry database and connect it more deeply to receipt and manual-entry flows.
+- Add automated tests for inventory logic, receipt normalization, recipe ranking, and API routes.
+- Improve accessibility testing and keyboard navigation coverage.
+- Add a fuller language-switching system for the complete UI.
+- Add deployment documentation for a hosted demo environment.
+- Add clearer offline/demo fallback behavior for receipt scanning when no Gemini key is configured.
+- Improve observability with structured logs for API errors and receipt-scan failures.
+- Add import/export options for local user data.
